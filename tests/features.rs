@@ -1010,12 +1010,14 @@ fn map_zero_matches_preset_flags_and_hides_auto_filter_note() {
         String::from_utf8_lossy(&map_out)
     );
 
-    let (code, stdout, stderr) = run_in(root, &["map", "1"]);
+    let (code, stdout, stderr) = run_in(root, &["map", "99"]);
     assert_eq!(code, 2);
     assert!(stdout.is_empty());
-    assert_eq!(
-        String::from_utf8(stderr).unwrap(),
-        "dsa: unknown map 1 (available: 0)\n"
+    let stderr = String::from_utf8(stderr).unwrap();
+    assert!(
+        stderr.starts_with("dsa: unknown map 99 (available: "),
+        "unexpected stderr: {}",
+        stderr
     );
 }
 

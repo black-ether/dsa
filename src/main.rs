@@ -172,9 +172,9 @@ Other options
   --shell MODE   Shell syntax for --index-vars-file: bash or powershell.
   -h, --help     Show this help.
   --update       Update dsa from the latest release.
-  map NAME       Apply a preset from .dsa-map in the project root, or the
-                 built-in map 0 (-bin --lines -d -c -af -sum
-                 -xd archive,fixtures). Config lines look like:
+  map NAME       Apply a preset from dsa.map in the project root or the
+                 dsa repo checkout (built-in map 0 is -bin --lines -d -c
+                 -af -sum -xd archive,fixtures). Config lines look like:
                  map 1: -bin --lines -c -af -sum -xd "archive,fixtures" --source
   --             Treat subsequent arguments as literal paths.
 
@@ -327,6 +327,15 @@ fn run() -> i32 {
                         eprintln!("dsa: map config: {}", err);
                         return 2;
                     }
+                }
+            }
+        }
+        if config.is_none() {
+            match mapconfig::load_global() {
+                Ok(cfg) => config = cfg,
+                Err(err) => {
+                    eprintln!("dsa: map config: {}", err);
+                    return 2;
                 }
             }
         }

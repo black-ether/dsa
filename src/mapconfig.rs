@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-pub const CONFIG_NAMES: &[&str] = &[".dsa-map", "dsa.map"];
+pub const CONFIG_NAMES: &[&str] = &["dsa.map", ".dsa-map"];
 pub const DEFAULT_MAP_0: &[&str] = &[
     "-bin",
     "--lines",
@@ -83,11 +83,46 @@ pub fn load_near(start: &Path) -> Result<Option<MapConfig>, String> {
     let Some(path) = find_config(start) else {
         return Ok(None);
     };
-    let text = fs::read_to_string(&path)
+    load_file(&path).map(Some)
+}
+
+fn load_file(path: &Path) -> Result<MapConfig, String> {
+    let text = fs::read_to_string(path)
         .map_err(|err| format!("{}: {}", path.display(), err))?;
-    let config = MapConfig::from_text(&text)
-        .map_err(|err| format!("{}: {}", path.display(), err))?;
-    Ok(Some(config))
+    MapConfig::from_text(&text).map_err(|err| format!("{}: {}", path.display(), err))
+}
+
+pub fn load_global() -> Result<Option<MapConfig>, String> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Some(explicit) = std::env::var_os("DSA_MAP_CONFIG") {
+        if !explicit.is_empty() {
+            let path = PathBuf::from(explicit);
+            if path.is_file() {
+                return load_file(&path).map(Some);
+            }
+            return Err(format!("{}: not found", path.display()));
+        }
+    }
+    if let Some(repo) = std::env::var_os("DSA_REPO") {
+        if !repo.is_empty() {
+            candidates.push(PathBuf::from(repo));
+        }
+    }
+    candidates.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            candidates.push(dir.to_path_buf());
+        }
+    }
+    for dir in candidates {
+        for name in CONFIG_NAMES {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return load_file(&candidate).map(Some);
+            }
+        }
+    }
+    Ok(None)
 }
 
 pub fn find_config(start: &Path) -> Option<PathBuf> {
