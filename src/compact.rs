@@ -111,11 +111,9 @@ pub fn render(
         Vec::new()
     };
     let mut rel_paths;
-    let auto_note;
     if bin_only {
         rel_paths = bin_paths;
         rel_paths.sort_by(|a, b| fold_cmp(a, b));
-        auto_note = None;
     } else {
         let git_mode = is_git_work_tree(target);
         rel_paths = if git_mode {
@@ -125,7 +123,7 @@ pub fn render(
         };
         rel_paths.sort_by(|a, b| fold_cmp(a, b));
         rel_paths = filter_paths(opts, target, rel_paths, matches, git_mode);
-        auto_note = apply_auto_filter(opts, matches, &mut rel_paths, false);
+        apply_auto_filter(opts, matches, &mut rel_paths, false);
         if opts.bin_flag {
             rel_paths.extend(bin_paths);
             rel_paths.sort_by(|a, b| fold_cmp(a, b));
@@ -202,9 +200,6 @@ pub fn render(
         indexed: Vec::new(),
     };
     renderer.render_node(0, "", 0, false, out)?;
-    if let Some(note) = auto_note {
-        write!(out, "{}{}{}\n", colors.gray, note, colors.reset)?;
-    }
     Ok(CompactResult {
         entries: renderer.entries,
         indexed: renderer.indexed,
@@ -223,7 +218,7 @@ pub fn selected_paths(opts: &Options, target: &Path, matches: &MatchIndex) -> Ve
     };
     rel_paths.sort_by(|a, b| fold_cmp(a, b));
     rel_paths = filter_paths(opts, target, rel_paths, matches, git_mode);
-    let _ = apply_auto_filter(opts, matches, &mut rel_paths, true);
+    apply_auto_filter(opts, matches, &mut rel_paths, true);
     rel_paths
 }
 
@@ -452,15 +447,14 @@ fn apply_auto_filter(
     matches: &MatchIndex,
     rel_paths: &mut Vec<String>,
     preserve_md_txt_docs: bool,
-) -> Option<String> {
+) {
     if !opts.auto_filter
         || !opts.isolate_patterns.is_empty()
         || matches.has_specs
         || rel_paths.is_empty()
     {
-        return None;
+        return;
     }
-    let orig_len = rel_paths.len();
     let mut code_ext_counts: HashMap<String, u64> = HashMap::new();
     let mut noise_ext_counts: HashMap<String, u64> = HashMap::new();
     let mut noise_ext_order: Vec<String> = Vec::new();
@@ -519,7 +513,7 @@ fn apply_auto_filter(
         }
     }
     if only_exts.is_empty() && noise_dirs_found.is_empty() && noise_exts_found.is_empty() {
-        return None;
+        return;
     }
     let mut filtered = Vec::new();
     for path in rel_paths.iter() {
@@ -549,37 +543,7 @@ fn apply_auto_filter(
         }
         filtered.push(path.clone());
     }
-    let note = if filtered.len() < orig_len {
-        let mut note = String::from("auto filter:");
-        if !only_exts.is_empty() {
-            let mut list: Vec<&String> = only_exts.iter().collect();
-            list.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
-            note.push_str(" only ");
-            for (i, ext) in list.iter().enumerate() {
-                if i > 0 {
-                    note.push(',');
-                }
-                note.push_str(ext);
-            }
-        }
-        if !noise_dirs_found.is_empty() || !noise_exts_found.is_empty() {
-            note.push_str(" exclude ");
-            let mut first = true;
-            for p in noise_dirs_found.iter().chain(noise_exts_found.iter()) {
-                if !first {
-                    note.push(',');
-                }
-                first = false;
-                note.push_str(p);
-            }
-        }
-        note.push_str("; drop -af to show everything");
-        Some(note)
-    } else {
-        None
-    };
     *rel_paths = filtered;
-    note
 }
 
 fn measure_paths(

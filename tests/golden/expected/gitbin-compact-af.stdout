@@ -1,4 +1,3 @@
 
 gitbin/
 ╰── src/main.rs
-auto filter: only rs; drop -af to show everything

@@ -1,4 +1,3 @@
 
 basic/
 ╰── large.dat 
-auto filter: only dat; drop -af to show everything

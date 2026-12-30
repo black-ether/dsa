@@ -29,6 +29,7 @@ const HELP: &str = concat!(
     r#"Usage
   dsa [OPTIONS] [PATH]
   dsa [OPTIONS] -- PATH
+  dsa map 0 [PATH]
 
 List a directory as a tree. PATH defaults to the current directory.
 
@@ -135,8 +136,7 @@ Other options
                  __pycache__ and similar build/dependency/noise
                  directories, keeps the top code extensions plus
                  recognised source extensions, and drops bulk binary
-                 assets, saying so in a footer. An explicit -is
-                 replaces the extension part.
+                 assets. An explicit -is replaces the extension part.
   -is, --isolate PATTERN
                  Show only entries whose name matches PATTERN, e.g.
                  -is '*.md' (quote it), -is .md, or -is md, plus the
@@ -168,6 +168,8 @@ Other options
   --shell MODE   Shell syntax for --index-vars-file: bash or powershell.
   -h, --help     Show this help.
   --update       Update dsa from the latest release.
+  map 0          Preset map view, equivalent to
+                 -bin --lines -d -c -af -sum -xd archive.
   --             Treat subsequent arguments as literal paths.
 
 Set NO_COLOR=1 for plain terminal output. JSON and redirected output
@@ -279,7 +281,25 @@ fn main() {
 }
 
 fn run() -> i32 {
-    let args: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
+    let mut args: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
+    if args.first().and_then(|a| a.to_str()) == Some("map") {
+        let map_arg = args.get(1).map(|a| a.to_string_lossy().into_owned());
+        let preset: &[&str] = match map_arg.as_deref() {
+            Some("0") => &["-bin", "--lines", "-d", "-c", "-af", "-sum", "-xd", "archive"],
+            Some(other) => {
+                eprintln!("dsa: unknown map {} (expected 0)", bash_quote(other));
+                return 2;
+            }
+            None => {
+                eprintln!("dsa: map expects a preset number (0)");
+                return 2;
+            }
+        };
+        let mut mapped: Vec<std::ffi::OsString> =
+            preset.iter().map(std::ffi::OsString::from).collect();
+        mapped.extend(args.into_iter().skip(2));
+        args = mapped;
+    }
     if args.len() == 1 && args[0] == "--update" {
         return update::run();
     }

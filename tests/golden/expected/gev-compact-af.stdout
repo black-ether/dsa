@@ -20,4 +20,3 @@ gev/
 │   ╰── widget.ts (+2 tests) +1 other test        
 ╰── app.py (+1 test)     helper.go (+2 tests) +1 other test        
     Cargo.toml           main.go              
-auto filter: only go,js,py,rs,toml,ts,tsx exclude coverage,fixtures; drop -af to show everything

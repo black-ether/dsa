@@ -1,4 +1,3 @@
 
 noise/
 ╰── app.py   main.rs  util.zig 
-auto filter: only go,py,rs,zig exclude coverage,fixtures,.ttf,.jpg,.png,.zip; drop -af to show everything

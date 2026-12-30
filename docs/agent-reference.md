@@ -42,6 +42,7 @@ dsa --json --index --folder-counts --depth 2
 dsa --all --dirs-only --sizes --lines
 dsa -bin                           # binaries with sizes and containing folders
 dsa --summary                      # production/tests/docs/comments percentages
+dsa map 0                          # preset: -bin --lines -d -c -af -sum -xd archive
 ```
 
 Notes:

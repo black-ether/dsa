@@ -80,6 +80,7 @@ fn version_and_help_cover_s3_surface() {
     );
     assert!(help.contains("--compact"), "long alias missing");
     assert!(help.contains("--sizes"), "long alias missing");
+    assert!(help.contains("dsa map 0"), "help map missing");
 }
 
 #[test]
@@ -979,5 +980,41 @@ fn index_vars_file_protocol_works_for_both_shells() {
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
         "dsa: --shell expects bash or powershell\n"
+    );
+}
+
+#[test]
+fn map_zero_matches_preset_flags_and_hides_auto_filter_note() {
+    let work = TempDir::new("map-zero");
+    let root = &work.0;
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("archive/old")).unwrap();
+    fs::create_dir_all(root.join("fixtures")).unwrap();
+    fs::write(root.join("src/main.rs"), b"fn main() {}\n").unwrap();
+    fs::write(root.join("archive/old/notes.txt"), b"old\n").unwrap();
+    fs::write(root.join("fixtures/case.rs"), b"fn test() {}\n").unwrap();
+    fs::write(root.join("app.exe"), b"MZ\x00\x00").unwrap();
+
+    let (map_code, map_out, map_err) = run_in(root, &["map", "0"]);
+    let (direct_code, direct_out, direct_err) = run_in(
+        root,
+        &["-bin", "--lines", "-d", "-c", "-af", "-sum", "-xd", "archive"],
+    );
+    assert_eq!(map_code, direct_code, "exit code mismatch");
+    assert_eq!(map_err, direct_err, "stderr mismatch");
+    assert_eq!(map_out, direct_out, "map 0 output differs from preset flags");
+    assert_eq!(map_code, 0);
+    assert!(
+        !String::from_utf8_lossy(&map_out).contains("auto filter:"),
+        "auto filter note should not be shown:\n{}",
+        String::from_utf8_lossy(&map_out)
+    );
+
+    let (code, stdout, stderr) = run_in(root, &["map", "1"]);
+    assert_eq!(code, 2);
+    assert!(stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "dsa: unknown map 1 (expected 0)\n"
     );
 }

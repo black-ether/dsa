@@ -11,4 +11,3 @@ gev/
 ├── tests/
 ╰── web/
     ╰── components/
-auto filter: only go,js,py,rs,toml,ts,tsx exclude coverage,fixtures; drop -af to show everything

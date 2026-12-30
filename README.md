@@ -50,6 +50,7 @@ dsa                       # immediate entries
 dsa -l 2                  # two levels
 dsa -c                    # compact whole-repo tree
 dsa -c -af                # compact with auto filter
+dsa map 0                 # preset project map (-bin --lines -d -c -af -sum -xd archive)
 dsa -c -s                 # compact with recursive sizes
 dsa -d --lines            # recursive line totals for each directory
 dsa -bin                  # built binaries (project-aware) with sizes

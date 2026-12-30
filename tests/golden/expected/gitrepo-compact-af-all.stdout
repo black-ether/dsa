@@ -3,4 +3,3 @@ gitrepo/
 ├── ignored/cache.dat
 ╰── src/
     ╰── lib.rs  main.rs 
-auto filter: only dat,rs; drop -af to show everything
