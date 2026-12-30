@@ -1,0 +1,5 @@
+
+gitbin/
+├── ignored/cache.dat
+╰── src/main.rs
+auto filter: only dat,rs; drop -af to show everything

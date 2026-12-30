@@ -1,0 +1,7 @@
+
+basic/
+├── dir with space/file with space.txt
+├── nested/
+│   ├── deep/leaf.txt
+│   ╰── inner.txt 
+╰── alpha.txt beta.md   CRLF.txt  gamma.log large.dat TRACE.LOG Zeta.txt  

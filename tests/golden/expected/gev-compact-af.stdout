@@ -1,0 +1,23 @@
+
+gev/
+├── .config/app.toml
+├── api/
+│   ├── routes/routes.go
+│   ╰── server.go (+2 tests) 
+├── cmd/gev/main.go
+├── internal/
+│   ├── model/
+│   │   ╰── model.go (+1 test) 
+│   ╰── store/
+│       ╰── db.go (+1 test) 
+├── reports/
+│   ╰── artifact*.rs ×5 
+├── tests/
+│   ╰── integration_test.go test_flow.py        unit_test.py        
+├── web/
+│   ├── components/
+│   │   ╰── Button.tsx (+1 test) list.ts              
+│   ╰── widget.ts (+2 tests) +1 other test        
+╰── app.py (+1 test)     helper.go (+2 tests) +1 other test        
+    Cargo.toml           main.go              
+auto filter: only go,js,py,rs,toml,ts,tsx exclude coverage,fixtures; drop -af to show everything

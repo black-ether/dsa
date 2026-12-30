@@ -1,0 +1,5 @@
+
+bins/
+├── [1] sub/nested.so
+╰── [2] app          [4] lib.dll      [6] lib.so       [8] script-noext [10] UPPER.EXE   
+    [3] data.bin     [5] lib.dylib    [7] notes.txt    [9] tool.exe     

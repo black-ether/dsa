@@ -1,0 +1,6 @@
+
+gitrepo/
+├── docs/readme.md
+├── src/
+│   ╰── ... 2 files
+╰── .gitignore    tracked.txt   untracked.txt 

@@ -1,0 +1,6 @@
+
+unicode/
+├── [1] 目录/说明.txt
+╰── [2] a.txt                     [5] test file with spaces.txt [8] 日本語.md                 
+    [3] café.txt                  [6] Z.txt                     
+    [4] emoji-😀.txt              [7] 中文.txt                  

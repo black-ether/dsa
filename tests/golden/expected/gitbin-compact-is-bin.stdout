@@ -1,0 +1,4 @@
+
+gitbin/
+╰── target/debug/
+    ╰── app.exe 1.5 KB lib.dll 8 B    tool 1.5 KB    

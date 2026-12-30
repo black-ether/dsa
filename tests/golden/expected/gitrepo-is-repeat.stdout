@@ -1,0 +1,7 @@
+
+gitrepo/
+├── docs/
+│   ╰── readme.md
+╰── src/
+    ├── lib.rs
+    ╰── main.rs

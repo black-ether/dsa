@@ -1,0 +1,8 @@
+
+noise/
+├── coverage/report.txt
+├── fixtures/sample.go
+├── node_modules/pkg/index.js
+├── tmp/scratch.txt
+╰── app.py          font*.ttf ×10   main.rs         util.zig        
+    bundle*.zip ×10 img*.png ×10    pic*.jpg ×10    

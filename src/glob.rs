@@ -9,19 +9,25 @@ pub struct GlobMatcher {
 
 impl GlobMatcher {
     pub fn new(pattern: &str) -> Self {
+        Self::new_with_case(pattern, true)
+    }
+
+    pub fn new_case_sensitive(pattern: &str) -> Self {
+        Self::new_with_case(pattern, false)
+    }
+
+    fn new_with_case(pattern: &str, case_insensitive: bool) -> Self {
         let translated = glob_to_regex(pattern);
-        let re = RegexBuilder::new(&format!("^{}$", translated))
-            .case_insensitive(true)
-            .dot_matches_new_line(true)
-            .build()
-            .unwrap_or_else(|_| {
-                let literal = regex::escape(pattern);
-                RegexBuilder::new(&format!("^{}$", literal))
-                    .case_insensitive(true)
-                    .dot_matches_new_line(true)
-                    .build()
-                    .expect("literal regex")
-            });
+        let build = |pat: String| {
+            let mut b = RegexBuilder::new(&pat);
+            b.case_insensitive(case_insensitive);
+            b.dot_matches_new_line(true);
+            b.build()
+        };
+        let re = build(format!("^{}$", translated)).unwrap_or_else(|_| {
+            let literal = regex::escape(pattern);
+            build(format!("^{}$", literal)).expect("literal regex")
+        });
         Self { re }
     }
 

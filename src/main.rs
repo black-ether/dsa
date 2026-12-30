@@ -1,4 +1,6 @@
 mod colors;
+mod compact;
+mod filter;
 mod glob;
 mod metrics;
 mod util;
@@ -12,6 +14,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use colors::Colors;
+use filter::{isolate_match, IsolatePattern, MatchIndex, MatchSpec};
 use glob::GlobMatcher;
 use regex::{Regex, RegexBuilder};
 use util::{ascii_lower, bash_quote, display_name, env_path, fold_cmp, join_posix, json_string, posix_display};
@@ -65,15 +68,52 @@ Exclusions
   Folder counts and sizes measure folder contents before exclusions.
 
 Other options
-  -c, --compact  Clean concise whole-repo tree (not implemented yet).
+  -c, --compact  Clean concise whole-repo tree: directories first,
+                 single-child directory chains flattened onto one
+                 line, each directory's files packed into a column
+                 grid, runs of similarly named files collapsed
+                 (report-*.md x7), and test files folded into the
+                 file they test (helper.go (+1 test)). No counts,
+                 sizes or summary header. Inside a git repo the file
+                 list is git's (tracked + untracked, .gitignore
+                 respected); elsewhere it is a plain walk.
+                 Dot-directories are included; -a also includes
+                 gitignored files (target/ and friends), which are
+                 otherwise left out. Unlimited depth by default;
+                 -l LEVEL caps it and hidden levels are summarised.
+                 Combine with --lines for line counts (dark gray,
+                 bold white over 3000 lines), or -i to number entries
+                 in display order (collapsed runs and folded tests
+                 get no number). Cannot combine with -j, -f, -s or -sp.
   -af, --auto-filter
-                 Auto filter for compact mode (not implemented yet).
+                 With -c: codemap-style auto filter. Skips temp,
+                 fixture, cache, target, node_modules, vendor,
+                 __pycache__ and similar build/dependency/noise
+                 directories, keeps the top code extensions plus
+                 recognised source extensions, and drops bulk binary
+                 assets, saying so in a footer. An explicit -is
+                 replaces the extension part.
   -is, --isolate PATTERN
-                 Isolate matching entries (not implemented yet).
+                 Show only entries whose name matches PATTERN, e.g.
+                 -is '*.md' (quote it), -is .md, or -is md, plus the
+                 folders leading to them. Repeat to isolate several
+                 types, or pass a comma list: -is '*.md,*.py'.
+                 Matching is case-insensitive. '-is bin' isolates
+                 binaries: exe/dll/so/dylib/bin plus extensionless
+                 executable files (Linux/macOS).
   -mf, --match-file NAME [SECONDS [DEPTH]]
-                 Exact-name file search (not implemented yet).
+                 Show only files named NAME or NAME.<ext>
+                 (case-sensitive stem, -mf README finds README.md),
+                 modified within SECONDS (0 or omitted = any age),
+                 searching DEPTH levels down (0 or omitted = current
+                 directory only), plus the folders leading to them:
+                 dsa -mf README.md 30 2; glob NAMEs match as patterns:
+                 dsa -mf '*1f767*' 0 3. The search depth also sets
+                 the display depth unless -l caps it. Combines with
+                 -c, -i, -j, -is, -af, --lines and exclusions.
   -mfd, --match-folder NAME [SECONDS [DEPTH]]
-                 Exact-name folder search (not implemented yet).
+                 Same, for folders; a matched folder shows its
+                 contents within the display depth.
   --out FILE     Write the view to a file (not implemented yet).
   -h, --help     Show this help.
   --update       Update and reload dsa from the latest release.
@@ -118,6 +158,11 @@ struct Options {
     excluded_file_regexes: Vec<Regex>,
     excluded_dir_globs: Vec<GlobMatcher>,
     excluded_dir_regexes: Vec<Regex>,
+    compact: bool,
+    auto_filter: bool,
+    depth_given: bool,
+    isolate_patterns: Vec<IsolatePattern>,
+    match_specs: Vec<MatchSpec>,
     target: String,
 }
 
@@ -148,6 +193,7 @@ struct Renderer<'a> {
     colors: &'a Colors,
     base: String,
     index_count: u64,
+    matches: &'a MatchIndex,
 }
 
 fn main() {
@@ -161,7 +207,7 @@ fn run() -> i32 {
         eprintln!("dsa: run install.sh and reload Bash to enable updates");
         return 1;
     }
-    let opts = match parse_args(&args) {
+    let mut opts = match parse_args(&args) {
         Ok(o) => o,
         Err(code) => return code,
     };
@@ -196,6 +242,25 @@ fn run() -> i32 {
         return 1;
     }
 
+    let matches = MatchIndex::collect(&canonical, &opts.match_specs);
+    let match_depth_max = opts.match_specs.iter().map(|s| s.depth).max().unwrap_or(0);
+    if !opts.depth_given && match_depth_max > opts.depth {
+        opts.depth = match_depth_max;
+    }
+    if opts.compact {
+        if opts.show_json {
+            eprintln!("dsa: -c cannot combine with -j");
+            return 2;
+        }
+        if opts.show_counts || opts.show_size || !opts.sort_keys.is_empty() {
+            eprintln!("dsa: -c is a clean tree, directories first; use --lines for line counts");
+            return 2;
+        }
+    } else if opts.auto_filter {
+        eprintln!("dsa: -af only applies with -c");
+        return 2;
+    }
+
     let base = posix_display(&canonical);
     let colors = Colors::for_stdout(opts.show_json);
     let stdout = io::stdout();
@@ -205,10 +270,14 @@ fn run() -> i32 {
         colors: &colors,
         base,
         index_count: 0,
+        matches: &matches,
     };
 
     let result: io::Result<()> = (|| {
-        if opts.show_json {
+        if opts.compact {
+            let root = root_name_of(&canonical);
+            compact::render(&opts, &colors, &canonical, &root, &matches, &mut out)?;
+        } else if opts.show_json {
             out.write_all(b"[")?;
             renderer.render_json_tree(&canonical, "", opts.depth, &mut out)?;
             out.write_all(b"]\n")?;
@@ -251,6 +320,11 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
         excluded_file_regexes: Vec::new(),
         excluded_dir_globs: Vec::new(),
         excluded_dir_regexes: Vec::new(),
+        compact: false,
+        auto_filter: false,
+        depth_given: false,
+        isolate_patterns: Vec::new(),
+        match_specs: Vec::new(),
         target: ".".to_string(),
     };
     let mut have_target = false;
@@ -300,24 +374,108 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
                     continue;
                 }
                 "-c" | "--compact" => {
-                    eprintln!("dsa: compact mode (-c) is not implemented yet");
-                    return Err(2);
+                    opts.compact = true;
+                    i += 1;
+                    continue;
                 }
                 "-af" | "--auto-filter" => {
-                    eprintln!("dsa: auto filter (-af) is not implemented yet");
-                    return Err(2);
+                    opts.auto_filter = true;
+                    i += 1;
+                    continue;
                 }
                 "-is" | "--isolate" => {
-                    eprintln!("dsa: isolate (-is) is not implemented yet");
-                    return Err(2);
+                    let raw = if i + 1 < args.len() {
+                        args[i + 1].to_string_lossy().into_owned()
+                    } else {
+                        String::new()
+                    };
+                    if raw.is_empty() {
+                        eprintln!("dsa: -is expects a pattern, e.g. -is '*.md'");
+                        return Err(2);
+                    }
+                    if !raw.chars().any(|c| matches!(c, '*' | '?' | '['))
+                        && raw.contains('.')
+                    {
+                        let ext = raw.rsplit('.').next().unwrap_or("");
+                        let ext_lower = ascii_lower(ext);
+                        let suffix = format!(".{}", ext_lower);
+                        let raw_exists = Path::new(&raw).exists();
+                        if raw_exists && i + 2 < args.len() {
+                            let next_str = args[i + 2].to_string_lossy().into_owned();
+                            if !next_str.is_empty()
+                                && Path::new(&next_str).exists()
+                                && ascii_lower(&next_str).ends_with(&suffix)
+                            {
+                                filter::isolate_add(
+                                    &mut opts.isolate_patterns,
+                                    &format!("*.{}", ext_lower),
+                                );
+                                i += 2;
+                                while i < args.len() {
+                                    let probe = args[i].to_string_lossy().into_owned();
+                                    if !probe.is_empty()
+                                        && Path::new(&probe).exists()
+                                        && ascii_lower(&probe).ends_with(&suffix)
+                                    {
+                                        i += 1;
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                continue;
+                            }
+                        }
+                    }
+                    if !filter::isolate_add(&mut opts.isolate_patterns, &raw) {
+                        eprintln!("dsa: -is expects a pattern, e.g. -is '*.md,*.py'");
+                        return Err(2);
+                    }
+                    i += 2;
+                    continue;
                 }
-                "-mf" | "--match-file" => {
-                    eprintln!("dsa: match-file (-mf) is not implemented yet");
-                    return Err(2);
-                }
-                "-mfd" | "--match-folder" => {
-                    eprintln!("dsa: match-folder (-mfd) is not implemented yet");
-                    return Err(2);
+                "-mf" | "--match-file" | "-mfd" | "--match-folder" => {
+                    let canonical = if current == "-mfd" || current == "--match-folder" {
+                        "-mfd"
+                    } else {
+                        "-mf"
+                    };
+                    let is_dir = canonical == "-mfd";
+                    let name = if i + 1 < args.len() {
+                        args[i + 1].to_string_lossy().into_owned()
+                    } else {
+                        String::new()
+                    };
+                    if name.is_empty() || name.contains('/') {
+                        eprintln!(
+                            "dsa: {} expects an exact name, e.g. dsa {} README.md 30 2",
+                            canonical, canonical
+                        );
+                        return Err(2);
+                    }
+                    i += 2;
+                    let mut seconds = 0u64;
+                    let mut depth = 0u32;
+                    if i < args.len() {
+                        let s = args[i].to_string_lossy().into_owned();
+                        if !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit()) {
+                            seconds = s.parse::<u64>().unwrap_or(u64::MAX);
+                            i += 1;
+                            if i < args.len() {
+                                let d = args[i].to_string_lossy().into_owned();
+                                if !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit()) {
+                                    depth = d.parse::<u32>().unwrap_or(u32::MAX);
+                                    i += 1;
+                                }
+                            }
+                        }
+                    }
+                    opts.match_specs.push(MatchSpec {
+                        is_dir,
+                        name,
+                        seconds,
+                        depth,
+                    });
+                    continue;
                 }
                 "--out" => {
                     eprintln!("dsa: agent mode (--out) is not implemented yet");
@@ -350,6 +508,7 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
                         return Err(2);
                     }
                     opts.depth = parsed as u32;
+                    opts.depth_given = true;
                     i += 2;
                     continue;
                 }
@@ -465,11 +624,15 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
     Ok(opts)
 }
 
+fn root_name_of(canonical: &Path) -> String {
+    let s = posix_display(canonical);
+    let trimmed = s.trim_end_matches('/');
+    trimmed.rsplit('/').next().unwrap_or("").to_string()
+}
+
 impl<'a> Renderer<'a> {
     fn root_name(&self, canonical: &Path) -> String {
-        let s = posix_display(canonical);
-        let trimmed = s.trim_end_matches('/');
-        trimmed.rsplit('/').next().unwrap_or("").to_string()
+        root_name_of(canonical)
     }
 
     fn render_text_tree(
@@ -480,7 +643,7 @@ impl<'a> Renderer<'a> {
         depth: u32,
         out: &mut dyn Write,
     ) -> io::Result<()> {
-        let level = build_level(self.opts, dir, rel_prefix);
+        let level = build_level(self.opts, self.matches, dir, rel_prefix, depth);
         let total = level.entries.len();
         for (row, &idx) in level.order.iter().enumerate() {
             let entry = &level.entries[idx];
@@ -563,7 +726,7 @@ impl<'a> Renderer<'a> {
         depth: u32,
         out: &mut dyn Write,
     ) -> io::Result<()> {
-        let level = build_level(self.opts, dir, rel_prefix);
+        let level = build_level(self.opts, self.matches, dir, rel_prefix, depth);
         for (row, &idx) in level.order.iter().enumerate() {
             let entry = &level.entries[idx];
             let measurement = level.measurements[idx];
@@ -628,8 +791,14 @@ impl<'a> Renderer<'a> {
     }
 }
 
-fn build_level(opts: &Options, dir: &Path, rel_prefix: &str) -> Level {
-    let mut entries = collect_entries(opts, dir, rel_prefix);
+fn build_level(
+    opts: &Options,
+    matches: &MatchIndex,
+    dir: &Path,
+    rel_prefix: &str,
+    remaining_depth: u32,
+) -> Level {
+    let mut entries = collect_entries(opts, matches, dir, rel_prefix, remaining_depth);
     if entries.len() > 1 {
         entries.sort_by(|a, b| fold_cmp(&a.name, &b.name));
     }
@@ -717,7 +886,13 @@ fn build_level(opts: &Options, dir: &Path, rel_prefix: &str) -> Level {
     }
 }
 
-fn collect_entries(opts: &Options, dir: &Path, rel_prefix: &str) -> Vec<Entry> {
+fn collect_entries(
+    opts: &Options,
+    matches: &MatchIndex,
+    dir: &Path,
+    rel_prefix: &str,
+    remaining_depth: u32,
+) -> Vec<Entry> {
     let rd = match fs::read_dir(dir) {
         Ok(rd) => rd,
         Err(_) => return Vec::new(),
@@ -752,6 +927,18 @@ fn collect_entries(opts: &Options, dir: &Path, rel_prefix: &str) -> Vec<Entry> {
             if excluded {
                 continue;
             }
+            if !matches.visible(&rel) {
+                continue;
+            }
+            if !opts.isolate_patterns.is_empty()
+                && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
+            {
+                if is_symlink
+                    || !isolate_has_match(opts, matches, &path, &rel, remaining_depth)
+                {
+                    continue;
+                }
+            }
         } else {
             if opts.directories_only {
                 continue;
@@ -761,6 +948,14 @@ fn collect_entries(opts: &Options, dir: &Path, rel_prefix: &str) -> Vec<Entry> {
                 .iter()
                 .any(|r| r.is_match(&name));
             if excluded {
+                continue;
+            }
+            if !matches.visible(&rel) {
+                continue;
+            }
+            if !opts.isolate_patterns.is_empty()
+                && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
+            {
                 continue;
             }
         }
@@ -774,6 +969,77 @@ fn collect_entries(opts: &Options, dir: &Path, rel_prefix: &str) -> Vec<Entry> {
         });
     }
     entries
+}
+
+fn isolate_has_match(
+    opts: &Options,
+    matches: &MatchIndex,
+    dir: &Path,
+    rel_prefix: &str,
+    depth: u32,
+) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(_) => return false,
+    };
+    for item in rd.flatten() {
+        let path = item.path();
+        let name = item.file_name().to_string_lossy().into_owned();
+        if !opts.show_hidden && name.starts_with('.') {
+            continue;
+        }
+        let rel = if rel_prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{}/{}", rel_prefix, name)
+        };
+        let is_symlink = fs::symlink_metadata(&path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
+        let meta = fs::metadata(&path).ok();
+        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        if is_dir {
+            let excluded = opts
+                .excluded_dir_globs
+                .iter()
+                .any(|g| g.is_match(&name))
+                || opts
+                    .excluded_dir_regexes
+                    .iter()
+                    .any(|r| r.is_match(&name));
+            if excluded {
+                continue;
+            }
+            if isolate_match(&opts.isolate_patterns, &name, Some(&path))
+                && matches.visible(&rel)
+            {
+                return true;
+            }
+            if !is_symlink && isolate_has_match(opts, matches, &path, &rel, depth - 1) {
+                return true;
+            }
+        } else {
+            if opts.directories_only {
+                continue;
+            }
+            if opts
+                .excluded_file_regexes
+                .iter()
+                .any(|r| r.is_match(&name))
+            {
+                continue;
+            }
+            if isolate_match(&opts.isolate_patterns, &name, Some(&path))
+                && matches.visible(&rel)
+            {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn count_children(opts: &Options, dir: &Path) -> (u64, u64) {
@@ -865,6 +1131,11 @@ mod tests {
             excluded_file_regexes: Vec::new(),
             excluded_dir_globs: Vec::new(),
             excluded_dir_regexes: Vec::new(),
+            compact: false,
+            auto_filter: false,
+            depth_given: false,
+            isolate_patterns: Vec::new(),
+            match_specs: Vec::new(),
             target: ".".to_string(),
         };
         let colors = Colors {
@@ -880,6 +1151,7 @@ mod tests {
             colors: &colors,
             base: dir.to_string_lossy().replace('\\', "/"),
             index_count: 0,
+            matches: &MatchIndex::empty(),
         };
         let mut out: Vec<u8> = Vec::new();
         renderer

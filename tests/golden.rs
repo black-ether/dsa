@@ -149,7 +149,7 @@ fn assert_same(case: &str, what: &str, actual: &[u8], expected: &[u8]) {
 }
 
 #[test]
-fn golden_s1_byte_for_byte() {
+fn golden_suite_byte_for_byte() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let cases_path = manifest_dir.join("tests/golden/cases.tsv");
     let expected_dir = manifest_dir.join("tests/golden/expected");
@@ -165,7 +165,7 @@ fn golden_s1_byte_for_byte() {
         assert!(fields.len() >= 3, "bad case line: {}", line);
         let id = fields[0];
         let scope = fields[1];
-        if scope != "s1" {
+        if scope != "s1" && scope != "s2" {
             continue;
         }
         let fixture = fields[2];
@@ -188,7 +188,7 @@ fn golden_s1_byte_for_byte() {
         assert_same(id, "stderr", &stderr, &exp_stderr);
         ran += 1;
     }
-    assert!(ran > 0, "no s1 golden cases ran");
+    assert!(ran > 0, "no golden cases ran");
 }
 
 #[test]
@@ -222,6 +222,35 @@ fn long_flag_aliases_match_short_twins() {
         (vec!["-xf", "["], vec!["--exclude-file", "["]),
         (vec!["-xd"], vec!["--exclude-dir"]),
         (vec!["-xdr", "("], vec!["--exclude-dir-regex", "("]),
+        (vec!["-is"], vec!["--isolate"]),
+        (vec!["-is", ","], vec!["--isolate", ","]),
+        (vec!["-mf"], vec!["--match-file"]),
+        (vec!["-mf", "a/b"], vec!["--match-file", "a/b"]),
+        (vec!["-mfd"], vec!["--match-folder"]),
+        (vec!["-mfd", "a/b"], vec!["--match-folder", "a/b"]),
+        (
+            vec!["-c", "-af"],
+            vec!["--compact", "--auto-filter"],
+        ),
+        (
+            vec!["-c", "-is", "*.md"],
+            vec!["--compact", "--isolate", "*.md"],
+        ),
+        (
+            vec!["-c", "-mf", "alpha.txt", "0", "1"],
+            vec!["--compact", "--match-file", "alpha.txt", "0", "1"],
+        ),
+        (
+            vec!["-c", "-mfd", "nested"],
+            vec!["--compact", "--match-folder", "nested"],
+        ),
+        (vec!["-c", "-l", "1"], vec!["--compact", "--depth", "1"]),
+        (vec!["-c", "-i"], vec!["--compact", "--index"]),
+        (vec!["-c", "--lines"], vec!["--compact", "--lines"]),
+        (
+            vec!["-l", "2", "-is", "md"],
+            vec!["-l", "2", "--isolate", "md"],
+        ),
     ];
     for (short_args, long_args) in pairs {
         let short: Vec<String> = short_args.iter().map(|s| (*s).to_string()).collect();
@@ -235,35 +264,62 @@ fn long_flag_aliases_match_short_twins() {
 }
 
 #[test]
-fn compact_and_search_stubs_are_clear_not_yet_errors() {
-    let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let fixture_dir = manifest_dir.join("tests/golden/fixtures/basic");
-    let cases: Vec<Vec<&str>> = vec![
-        vec!["-c"],
-        vec!["--compact"],
-        vec!["-af"],
-        vec!["--auto-filter"],
-        vec!["-is", "*.md"],
-        vec!["--isolate", "*.md"],
-        vec!["-mf", "alpha.txt"],
-        vec!["--match-file", "alpha.txt"],
-        vec!["-mfd", "nested"],
-        vec!["--match-folder", "nested"],
-        vec!["--out", "view.txt"],
+fn compact_flag_errors_and_agent_stub() {
+    let work = Work::new();
+    let fixture_dir = work.fixtures.join("basic");
+    let error_cases: Vec<(Vec<&str>, &str)> = vec![
+        (vec!["-c", "-j"], "dsa: -c cannot combine with -j\n"),
+        (
+            vec!["-c", "-f"],
+            "dsa: -c is a clean tree, directories first; use --lines for line counts\n",
+        ),
+        (
+            vec!["-c", "-s"],
+            "dsa: -c is a clean tree, directories first; use --lines for line counts\n",
+        ),
+        (
+            vec!["-c", "-sp", "n"],
+            "dsa: -c is a clean tree, directories first; use --lines for line counts\n",
+        ),
+        (vec!["-af"], "dsa: -af only applies with -c\n"),
+        (vec!["-is"], "dsa: -is expects a pattern, e.g. -is '*.md'\n"),
+        (
+            vec!["-is", ","],
+            "dsa: -is expects a pattern, e.g. -is '*.md,*.py'\n",
+        ),
+        (
+            vec!["-mf"],
+            "dsa: -mf expects an exact name, e.g. dsa -mf README.md 30 2\n",
+        ),
+        (
+            vec!["-mf", "a/b"],
+            "dsa: -mf expects an exact name, e.g. dsa -mf README.md 30 2\n",
+        ),
+        (
+            vec!["-mfd"],
+            "dsa: -mfd expects an exact name, e.g. dsa -mfd README.md 30 2\n",
+        ),
+        (
+            vec!["-mfd", "a/b"],
+            "dsa: -mfd expects an exact name, e.g. dsa -mfd README.md 30 2\n",
+        ),
     ];
-    for args in cases {
+    for (args, expected) in error_cases {
         let args: Vec<String> = args.iter().map(|s| (*s).to_string()).collect();
         let (code, stdout, stderr) = run_dsa(&fixture_dir, &args);
-        assert_eq!(code, 2, "stub {:?} exit", args);
-        assert!(stdout.is_empty(), "stub {:?} wrote stdout", args);
-        let err = String::from_utf8_lossy(&stderr);
-        assert!(
-            err.contains("not implemented yet"),
-            "stub {:?} stderr: {}",
-            args,
-            err
+        assert_eq!(code, 2, "error case {:?} exit", args);
+        assert!(stdout.is_empty(), "error case {:?} wrote stdout", args);
+        assert_eq!(
+            String::from_utf8_lossy(&stderr),
+            expected,
+            "error case {:?} stderr",
+            args
         );
     }
+    let (code, stdout, stderr) = run_dsa(&fixture_dir, &["--out".into(), "view.txt".into()]);
+    assert_eq!(code, 2);
+    assert!(stdout.is_empty());
+    assert!(String::from_utf8_lossy(&stderr).contains("not implemented yet"));
 }
 
 #[test]
@@ -274,20 +330,71 @@ fn redirected_output_is_plain_even_with_color_config() {
     let config = config_root.join("powerpath-bash/colors.conf");
     fs::create_dir_all(config.parent().unwrap()).unwrap();
     fs::write(&config, b"file=red\nfolder=bold blue\n").unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_dsa"))
-        .arg("-l")
-        .arg("1")
-        .current_dir(&fixture_dir)
-        .env("COLUMNS", "100")
-        .env("LC_ALL", "C.UTF-8")
-        .env("TERM", "xterm")
-        .env_remove("NO_COLOR")
-        .env("XDG_CONFIG_HOME", &config_root)
-        .output()
-        .expect("run dsa");
-    assert!(output.status.success());
-    assert!(
-        !output.stdout.windows(2).any(|w| w == b"\x1b["),
-        "redirected output unexpectedly contained ANSI colors"
+    for args in [vec!["-l", "1"], vec!["-c"], vec!["-c", "-af"]] {
+        let output = Command::new(env!("CARGO_BIN_EXE_dsa"))
+            .args(&args)
+            .current_dir(&fixture_dir)
+            .env("COLUMNS", "100")
+            .env("LC_ALL", "C.UTF-8")
+            .env("TERM", "xterm")
+            .env_remove("NO_COLOR")
+            .env("XDG_CONFIG_HOME", &config_root)
+            .output()
+            .expect("run dsa");
+        assert!(output.status.success(), "args {:?}", args);
+        assert!(
+            !output.stdout.windows(2).any(|w| w == b"\x1b["),
+            "redirected output for {:?} unexpectedly contained ANSI colors",
+            args
+        );
+    }
+}
+
+#[test]
+fn isolate_spellings_are_equivalent() {
+    let work = Work::new();
+    let fixture_dir = work.fixtures.join("basic");
+    for prefix in [
+        vec!["-l", "2"],
+        vec!["-c"],
+    ] {
+        let mut outputs = Vec::new();
+        for pattern in ["md", ".md", "*.md", "MD"] {
+            let mut args: Vec<String> =
+                prefix.iter().map(|s| (*s).to_string()).collect();
+            args.push("-is".to_string());
+            args.push(pattern.to_string());
+            let (code, stdout, stderr) = run_dsa(&fixture_dir, &args);
+            assert_eq!(code, 0, "pattern {} args {:?}", pattern, args);
+            assert!(stderr.is_empty());
+            outputs.push((pattern, stdout));
+        }
+        let first = outputs[0].1.clone();
+        for (pattern, out) in outputs {
+            assert_eq!(out, first, "pattern {} differs", pattern);
+        }
+    }
+}
+
+#[test]
+fn unquoted_isolate_shell_glob_is_consumed() {
+    let work = Work::new();
+    let dir = work.root.join("unquote");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("a.md"), b"a\n").unwrap();
+    fs::write(dir.join("b.md"), b"b\n").unwrap();
+    fs::write(dir.join("c.txt"), b"c\n").unwrap();
+    let globbed = run_dsa(&dir, &["-is".into(), "*.md".into()]);
+    let expanded = run_dsa(
+        &dir,
+        &["-is".into(), "a.md".into(), "b.md".into()],
     );
+    assert_eq!(globbed.0, 0);
+    assert_eq!(expanded.0, 0);
+    assert_eq!(globbed.1, expanded.1);
+    assert_eq!(globbed.2, expanded.2);
+    let text = String::from_utf8_lossy(&globbed.1);
+    assert!(text.contains("a.md"));
+    assert!(text.contains("b.md"));
+    assert!(!text.contains("c.txt"));
 }

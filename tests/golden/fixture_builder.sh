@@ -16,7 +16,9 @@ mkdir -p \
     "$dest/basic/empty" \
     "$dest/basic/nested/empty" \
     "$dest/deep/a/empty" \
-    "$dest/gitrepo/empty"
+    "$dest/gitrepo/empty" \
+    "$dest/gev/empty" \
+    "$dest/match/empty"
 
 # The times fixture is created in a fixed order so creation-time sorts
 # have a deterministic sequence; contents come from the committed tree.
@@ -48,11 +50,26 @@ GIT_AUTHOR_DATE='2020-01-01T00:00:00Z' \
 GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' \
     git -C "$git_dir" commit -q -m 'fixture commit'
 
-# Best effort executable bit for the Unix extensionless binary shape.
-chmod +x "$dest/bins/app" 2>/dev/null || true
+# Second git repository for ignored binary artifacts and -is bin sizing.
+gitbin_dir=$dest/gitbin
+git -C "$gitbin_dir" init -q
+git -C "$gitbin_dir" symbolic-ref HEAD refs/heads/main
+git -C "$gitbin_dir" config user.name Fixture
+git -C "$gitbin_dir" config user.email fixture@example.com
+git -C "$gitbin_dir" config commit.gpgsign false
+git -C "$gitbin_dir" config core.autocrlf false
+git -C "$gitbin_dir" add -- .gitignore README.md src notes.txt
+GIT_AUTHOR_DATE='2020-01-01T00:00:00Z' \
+GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' \
+    git -C "$gitbin_dir" commit -q -m 'fixture commit'
+
+# Best effort executable bit for the Unix extensionless binary shapes.
+chmod +x "$dest/bins/app" "$dest/gitbin/target/debug/tool" 2>/dev/null || true
 
 # Deterministic mtime/atime for everything, then distinct times fixture values.
 find "$dest" -mindepth 1 -not -type l -exec touch -t 202001010000 {} + 2>/dev/null || true
+# A recent file for -mf age filtering; tests run shortly after building.
+touch "$dest/match/fresh/README.md"
 set_time() {
     local file=$1 atime=$2 mtime=$3
     touch -m -t "$mtime" "$file"

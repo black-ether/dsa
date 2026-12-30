@@ -1,0 +1,7 @@
+
+gitbin/
+╰── target/
+    ╰── debug/
+        ├── app.exe
+        ├── lib.dll
+        ╰── tool

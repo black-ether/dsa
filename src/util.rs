@@ -188,9 +188,7 @@ pub fn fold_cmp(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// Reserved for the compact column grid (slice S2); keeps the settled
-/// unicode-width dependency wired in from the start.
-#[allow(dead_code)]
+/// Display width used by the compact column grid.
 pub fn text_width(s: &str) -> usize {
     unicode_width::UnicodeWidthStr::width(s)
 }

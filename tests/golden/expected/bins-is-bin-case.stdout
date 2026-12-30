@@ -1,0 +1,10 @@
+
+bins/
+├── app
+├── data.bin
+├── lib.dll
+├── lib.dylib
+├── lib.so
+├── tool.exe
+╰── UPPER.EXE
+

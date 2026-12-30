@@ -1,0 +1,5 @@
+
+basic/
+╰── nested/
+    ├── deep/leaf.txt
+    ╰── inner.txt 

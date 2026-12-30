@@ -1,0 +1,9 @@
+
+basic/
+├── cache-12/item.txt
+├── Cache-Dir/x.txt
+├── cache-old/sub/data.txt
+├── dir with space/file with space.txt
+├── nested/
+│   ╰── ... 1 directory, 1 file
+╰── alpha.txt beta.md   CRLF.txt  gamma.log large.dat TRACE.LOG Zeta.txt  
