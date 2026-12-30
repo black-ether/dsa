@@ -340,6 +340,8 @@ fn bin_lines_skip_binary_files_in_rows_and_directory_totals() {
     assert!(text.contains("bin") && text.contains("L2"), "dir total:\n{}", text);
     assert!(!text.contains("L5"), "binary newlines counted in dir total:\n{}", text);
     assert!(text.contains("other") && text.contains("src"), "-d dirs missing:\n{}", text);
+    assert!(text.contains("src L4"), "src dir total missing:\n{}", text);
+    assert!(!text.contains("main.rs"), "-bin -d expanded an ordinary directory:\n{}", text);
     assert!(text.contains("app.exe"), "-bin did not bypass -d:\n{}", text);
     assert!(text.contains("5 B"), "binary size missing under -d:\n{}", text);
     let app_line = text.lines().find(|l| l.contains("app.exe")).unwrap();

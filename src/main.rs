@@ -9,6 +9,7 @@ mod update;
 mod util;
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::env;
 use std::ffi::OsStr;
 use std::fs;
@@ -222,6 +223,8 @@ struct Entry {
     is_file: bool,
     is_symlink: bool,
     is_binary: bool,
+    normal: bool,
+    bin_layer: bool,
 }
 
 pub(crate) fn bin_other_filters(opts: &Options) -> bool {
@@ -307,7 +310,7 @@ fn run() -> i32 {
     if !opts.depth_given && match_depth_max > opts.depth {
         opts.depth = match_depth_max;
     }
-    if opts.bin_flag && !opts.depth_given && !opts.compact {
+    if opts.bin_flag && !opts.depth_given && !opts.compact && !opts.directories_only {
         opts.depth = u32::MAX;
     }
     if opts.compact {
@@ -405,6 +408,17 @@ fn render_listing(
     matches: &MatchIndex,
     out: &mut dyn Write,
 ) -> io::Result<(u64, Vec<String>)> {
+    let bin_only = opts.bin_flag && !bin_other_filters(opts);
+    let normal_root_depth = if bin_only { None } else { Some(opts.depth) };
+    let bin_root_depth = if opts.bin_flag {
+        if opts.depth_given {
+            opts.depth
+        } else {
+            u32::MAX
+        }
+    } else {
+        0
+    };
     if opts.compact {
         let root = root_name_of(canonical);
         let result = compact::render(opts, colors, canonical, &root, matches, out)?;
@@ -428,11 +442,11 @@ fn render_listing(
             out.write_all(b"{\"Summary\":")?;
             summary::write_json(&stats, out)?;
             out.write_all(b",\"Entries\":[")?;
-            renderer.render_json_tree(canonical, "", opts.depth, out)?;
+            renderer.render_json_tree(canonical, "", normal_root_depth, bin_root_depth, out)?;
             out.write_all(b"]}\n")?;
         } else {
             out.write_all(b"[")?;
-            renderer.render_json_tree(canonical, "", opts.depth, out)?;
+            renderer.render_json_tree(canonical, "", normal_root_depth, bin_root_depth, out)?;
             out.write_all(b"]\n")?;
         }
         Ok((renderer.entries, renderer.indexed))
@@ -456,7 +470,14 @@ fn render_listing(
             colors.gray,
             colors.reset
         )?;
-        renderer.render_text_tree(canonical, "", "", opts.depth, out)?;
+        renderer.render_text_tree(
+            canonical,
+            "",
+            "",
+            normal_root_depth,
+            bin_root_depth,
+            out,
+        )?;
         if opts.depth == 0 {
             out.write_all(b"\n")?;
         }
@@ -882,10 +903,11 @@ impl<'a> Renderer<'a> {
         dir: &Path,
         rel_prefix: &str,
         indent: &str,
-        depth: u32,
+        normal_depth: Option<u32>,
+        bin_depth: u32,
         out: &mut dyn Write,
     ) -> io::Result<()> {
-        let level = build_level(self.opts, self.matches, dir, rel_prefix, depth);
+        let level = build_level(self.opts, self.matches, dir, rel_prefix, normal_depth, bin_depth);
         let total = level.entries.len();
         for (row, &idx) in level.order.iter().enumerate() {
             let entry = &level.entries[idx];
@@ -893,6 +915,17 @@ impl<'a> Renderer<'a> {
             let is_last = row + 1 == total;
             let prefix = if is_last { "╰── " } else { "├── " };
             let continuation = if is_last { "    " } else { "│   " };
+            let normal_descend = entry.is_dir
+                && !entry.is_symlink
+                && entry.normal
+                && normal_depth.map(|d| d > 0).unwrap_or(false);
+            let bin_descend = entry.is_dir
+                && !entry.is_symlink
+                && entry.bin_layer
+                && bin_depth > 0;
+            let descend = normal_descend || bin_descend;
+            let has_depth_slash = entry.is_dir
+                && (normal_depth.unwrap_or(0) > 0 || descend);
             let label = if self.opts.show_index {
                 self.index_count += 1;
                 self.indexed
@@ -910,7 +943,7 @@ impl<'a> Renderer<'a> {
             };
             let shown_name = display_name(&entry.name);
             let mut suffix = String::new();
-            if entry.is_dir && depth > 0 {
+            if has_depth_slash {
                 suffix.push('/');
             }
             let mut metrics_label = String::new();
@@ -959,14 +992,24 @@ impl<'a> Renderer<'a> {
             }
             write!(out, "\n")?;
             self.entries += 1;
-            let descend = entry.is_dir && depth > 0 && !entry.is_symlink;
             if descend {
                 let child_indent = format!("{}{}", indent, continuation);
+                let child_normal = if normal_descend {
+                    normal_depth.map(|d| d - 1)
+                } else {
+                    None
+                };
+                let child_bin = if bin_descend {
+                    bin_depth.saturating_sub(1)
+                } else {
+                    0
+                };
                 self.render_text_tree(
                     &entry.path,
                     &entry.rel,
                     &child_indent,
-                    depth - 1,
+                    child_normal,
+                    child_bin,
                     out,
                 )?;
             }
@@ -978,10 +1021,11 @@ impl<'a> Renderer<'a> {
         &mut self,
         dir: &Path,
         rel_prefix: &str,
-        depth: u32,
+        normal_depth: Option<u32>,
+        bin_depth: u32,
         out: &mut dyn Write,
     ) -> io::Result<()> {
-        let level = build_level(self.opts, self.matches, dir, rel_prefix, depth);
+        let level = build_level(self.opts, self.matches, dir, rel_prefix, normal_depth, bin_depth);
         for (row, &idx) in level.order.iter().enumerate() {
             let entry = &level.entries[idx];
             let measurement = level.measurements[idx];
@@ -1039,10 +1083,28 @@ impl<'a> Renderer<'a> {
                     None => out.write_all(b",\"Lines\":null")?,
                 }
             }
-            let descend = entry.is_dir && depth > 0 && !entry.is_symlink;
+            let normal_descend = entry.is_dir
+                && !entry.is_symlink
+                && entry.normal
+                && normal_depth.map(|d| d > 0).unwrap_or(false);
+            let bin_descend = entry.is_dir
+                && !entry.is_symlink
+                && entry.bin_layer
+                && bin_depth > 0;
+            let descend = normal_descend || bin_descend;
             if descend {
                 out.write_all(b",\"Children\":[")?;
-                self.render_json_tree(&entry.path, &entry.rel, depth - 1, out)?;
+                let child_normal = if normal_descend {
+                    normal_depth.map(|d| d - 1)
+                } else {
+                    None
+                };
+                let child_bin = if bin_descend {
+                    bin_depth.saturating_sub(1)
+                } else {
+                    0
+                };
+                self.render_json_tree(&entry.path, &entry.rel, child_normal, child_bin, out)?;
                 out.write_all(b"]")?;
             }
             out.write_all(b"}")?;
@@ -1057,9 +1119,36 @@ fn build_level(
     matches: &MatchIndex,
     dir: &Path,
     rel_prefix: &str,
-    remaining_depth: u32,
+    normal_depth: Option<u32>,
+    bin_depth: u32,
 ) -> Level {
-    let mut entries = collect_entries(opts, matches, dir, rel_prefix, remaining_depth);
+    let mut entries = if let Some(nd) = normal_depth {
+        collect_entries_normal(opts, matches, dir, rel_prefix, nd)
+    } else {
+        Vec::new()
+    };
+    if opts.bin_flag {
+        let bins = collect_bin_entries(opts, dir, rel_prefix, bin_depth);
+        if entries.is_empty() {
+            entries = bins;
+        } else {
+            let mut index: HashMap<String, usize> = entries
+                .iter()
+                .enumerate()
+                .map(|(i, e)| (e.rel.clone(), i))
+                .collect();
+            for bin in bins {
+                if let Some(&i) = index.get(&bin.rel) {
+                    entries[i].normal |= bin.normal;
+                    entries[i].bin_layer |= bin.bin_layer;
+                    entries[i].is_binary |= bin.is_binary;
+                } else {
+                    index.insert(bin.rel.clone(), entries.len());
+                    entries.push(bin);
+                }
+            }
+        }
+    }
     if entries.len() > 1 {
         entries.sort_by(|a, b| fold_cmp(&a.name, &b.name));
     }
@@ -1158,7 +1247,7 @@ fn build_level(
     }
 }
 
-fn collect_entries(
+fn collect_entries_normal(
     opts: &Options,
     matches: &MatchIndex,
     dir: &Path,
@@ -1190,63 +1279,48 @@ fn collect_entries(
         if opts.bin_flag && bin_path_skipped(&rel) {
             continue;
         }
-        let bin_only = opts.bin_flag && !bin_other_filters(opts);
-        let is_binary = opts.bin_flag
-            && !is_dir
-            && strict_bin_match(&name, Some(&path));
         if is_dir {
-            if opts.bin_flag && bin_has_match(opts, &path, &rel, remaining_depth) {
-                // Binaries bypass other filters so they always appear.
-            } else if bin_only {
-                continue;
-            } else {
-                let excluded = opts
-                    .excluded_dir_globs
+            let excluded = opts
+                .excluded_dir_globs
+                .iter()
+                .any(|g| g.is_match(&name))
+                || opts
+                    .excluded_dir_regexes
                     .iter()
-                    .any(|g| g.is_match(&name))
-                    || opts
-                        .excluded_dir_regexes
-                        .iter()
-                        .any(|r| r.is_match(&name));
-                if excluded {
-                    continue;
-                }
-                if !matches.visible(&rel) {
-                    continue;
-                }
-                if !opts.isolate_patterns.is_empty()
-                    && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
+                    .any(|r| r.is_match(&name));
+            if excluded {
+                continue;
+            }
+            if !matches.visible(&rel) {
+                continue;
+            }
+            if !opts.isolate_patterns.is_empty()
+                && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
+            {
+                if is_symlink
+                    || !isolate_has_match(opts, matches, &path, &rel, remaining_depth)
                 {
-                    if is_symlink
-                        || !isolate_has_match(opts, matches, &path, &rel, remaining_depth)
-                    {
-                        continue;
-                    }
+                    continue;
                 }
             }
         } else {
-            if is_binary {
-                // Binaries bypass other filters, exclusions and -d.
-            } else if opts.directories_only {
+            if opts.directories_only {
                 continue;
-            } else if bin_only {
+            }
+            let excluded = opts
+                .excluded_file_regexes
+                .iter()
+                .any(|r| r.is_match(&name));
+            if excluded {
                 continue;
-            } else {
-                let excluded = opts
-                    .excluded_file_regexes
-                    .iter()
-                    .any(|r| r.is_match(&name));
-                if excluded {
-                    continue;
-                }
-                if !matches.visible(&rel) {
-                    continue;
-                }
-                if !opts.isolate_patterns.is_empty()
-                    && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
-                {
-                    continue;
-                }
+            }
+            if !matches.visible(&rel) {
+                continue;
+            }
+            if !opts.isolate_patterns.is_empty()
+                && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
+            {
+                continue;
             }
         }
         entries.push(Entry {
@@ -1256,8 +1330,72 @@ fn collect_entries(
             is_dir,
             is_file,
             is_symlink,
-            is_binary,
+            is_binary: false,
+            normal: true,
+            bin_layer: false,
         });
+    }
+    entries
+}
+
+fn collect_bin_entries(
+    opts: &Options,
+    dir: &Path,
+    rel_prefix: &str,
+    bin_depth: u32,
+) -> Vec<Entry> {
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(_) => return Vec::new(),
+    };
+    let mut entries = Vec::new();
+    for item in rd.flatten() {
+        let path = item.path();
+        let name = item.file_name().to_string_lossy().into_owned();
+        if !opts.show_hidden && name.starts_with('.') {
+            continue;
+        }
+        let rel = if rel_prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{}/{}", rel_prefix, name)
+        };
+        if bin_path_skipped(&rel) {
+            continue;
+        }
+        let is_symlink = fs::symlink_metadata(&path)
+            .map(|m| m.file_type().is_symlink())
+            .unwrap_or(false);
+        let meta = fs::metadata(&path).ok();
+        let is_dir = meta.as_ref().map(|m| m.is_dir()).unwrap_or(false);
+        let is_file = meta.as_ref().map(|m| m.is_file()).unwrap_or(false);
+        if is_dir {
+            if bin_depth > 0 && bin_has_match(opts, &path, &rel, bin_depth) {
+                entries.push(Entry {
+                    name,
+                    rel,
+                    path,
+                    is_dir,
+                    is_file,
+                    is_symlink,
+                    is_binary: false,
+                    normal: false,
+                    bin_layer: true,
+                });
+            }
+        } else if (is_file || is_symlink) && strict_bin_match(&name, Some(&path)) {
+            entries.push(Entry {
+                name,
+                rel,
+                path,
+                is_dir,
+                is_file,
+                is_symlink,
+                is_binary: true,
+                normal: false,
+                bin_layer: true,
+            });
+        }
     }
     entries
 }
@@ -1496,7 +1634,7 @@ mod tests {
         };
         let mut out: Vec<u8> = Vec::new();
         renderer
-            .render_text_tree(&dir, "", "", 1, &mut out)
+            .render_text_tree(&dir, "", "", Some(1), 0, &mut out)
             .unwrap();
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("\x1b[31ma.txt\x1b[0m"));
@@ -1539,7 +1677,7 @@ mod tests {
         };
         let mut out: Vec<u8> = Vec::new();
         renderer
-            .render_text_tree(&dir, "", "", opts.depth, &mut out)
+            .render_text_tree(&dir, "", "", Some(opts.depth), opts.depth, &mut out)
             .unwrap();
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("\x1b[1;33mapp.exe\x1b[0m"), "binary label: {}", text);
