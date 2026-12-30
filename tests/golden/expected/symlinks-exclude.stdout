@@ -1,0 +1,7 @@
+
+symlinks/
+├── broken
+├── dir
+├── link.txt
+╰── linkdir
+

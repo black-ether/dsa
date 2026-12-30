@@ -1,0 +1,8 @@
+
+deep/
+├── a/
+│   ├── b/
+│   │   ├── c/d/e/leaf.txt 1L
+│   │   ╰── file.txt 1L 
+│   ╰── branch/x.txt 1L
+╰── root.txt 1L z.txt 1L    

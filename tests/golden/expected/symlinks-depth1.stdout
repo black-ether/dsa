@@ -1,0 +1,8 @@
+
+symlinks/
+├── broken
+├── dir/
+│   ╰── inside.txt
+├── link.txt
+├── linkdir/
+╰── target.txt

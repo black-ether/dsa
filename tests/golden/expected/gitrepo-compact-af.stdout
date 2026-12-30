@@ -1,0 +1,5 @@
+
+gitrepo/
+╰── src/
+    ╰── lib.rs  main.rs 
+auto filter: only rs; drop -af to show everything

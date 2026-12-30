@@ -1,0 +1,24 @@
+
+basic/
+├── alpha.txt
+├── beta.md
+├── cache-12/
+│   ╰── item.txt
+├── Cache-Dir/
+│   ╰── x.txt
+├── cache-old/
+│   ╰── sub/
+│       ╰── data.txt
+├── CRLF.txt
+├── dir with space/
+│   ╰── file with space.txt
+├── empty/
+├── gamma.log
+├── large.dat
+├── nested/
+│   ├── deep/
+│   │   ╰── leaf.txt
+│   ├── empty/
+│   ╰── inner.txt
+├── TRACE.LOG
+╰── Zeta.txt

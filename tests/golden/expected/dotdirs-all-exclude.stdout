@@ -1,0 +1,11 @@
+
+dotdirs/
+├── .cache/
+│   ╰── data
+├── .config/
+│   ╰── settings.json
+├── .gitignore
+├── .hidden
+├── dir/
+├── subdir/
+╰── visible.txt

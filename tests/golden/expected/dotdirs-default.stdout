@@ -1,0 +1,6 @@
+
+dotdirs/
+├── dir
+├── subdir
+╰── visible.txt
+

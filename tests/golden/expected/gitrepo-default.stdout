@@ -1,0 +1,10 @@
+
+gitrepo/
+├── docs
+├── empty
+├── ignored
+├── skip.tmp
+├── src
+├── tracked.txt
+╰── untracked.txt
+

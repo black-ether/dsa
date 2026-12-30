@@ -1,0 +1,11 @@
+
+deep/
+├── a/ 17 B
+│   ├── b/ 10 B
+│   │   ├── c 5 B
+│   │   ╰── file.txt 5 B
+│   ├── branch/ 7 B
+│   │   ╰── x.txt 7 B
+│   ╰── empty/ 0 B
+├── root.txt 5 B
+╰── z.txt 4 B

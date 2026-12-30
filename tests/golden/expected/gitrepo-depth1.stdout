@@ -1,0 +1,13 @@
+
+gitrepo/
+├── docs/
+│   ╰── readme.md
+├── empty/
+├── ignored/
+│   ╰── cache.dat
+├── skip.tmp
+├── src/
+│   ├── lib.rs
+│   ╰── main.rs
+├── tracked.txt
+╰── untracked.txt

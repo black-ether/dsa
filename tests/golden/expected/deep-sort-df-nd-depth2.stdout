@@ -1,0 +1,11 @@
+
+deep/
+├── a/
+│   ├── empty/
+│   ├── branch/
+│   │   ╰── x.txt
+│   ╰── b/
+│       ├── c
+│       ╰── file.txt
+├── z.txt
+╰── root.txt

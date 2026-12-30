@@ -1,0 +1,16 @@
+
+basic/
+├── cache-12
+├── Cache-Dir
+├── cache-old
+├── dir with space
+├── empty
+├── nested
+├── alpha.txt
+├── CRLF.txt
+├── Zeta.txt
+├── beta.md
+├── gamma.log
+├── TRACE.LOG
+╰── large.dat
+

@@ -1,0 +1,11 @@
+
+unicode/
+├── a.txt 2 B
+├── café.txt 5 B
+├── emoji-😀.txt 6 B
+├── test file with spaces.txt 7 B
+├── Z.txt 2 B
+├── 中文.txt 9 B
+├── 日本語.md 5 B
+╰── 目录 9 B
+

@@ -1,0 +1,8 @@
+
+symlinks/
+├── broken L?
+├── dir/
+│   ╰── inside.txt L1
+├── link.txt L1
+├── linkdir/
+╰── target.txt L1
