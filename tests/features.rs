@@ -340,12 +340,18 @@ fn bin_lines_skip_binary_files_in_rows_and_directory_totals() {
     assert!(text.contains("bin") && text.contains("L2"), "dir total:\n{}", text);
     assert!(!text.contains("L5"), "binary newlines counted in dir total:\n{}", text);
     assert!(!text.contains("other"), "folder without binaries shown:\n{}", text);
+    assert!(text.contains("app.exe"), "-bin did not bypass -d:\n{}", text);
+    assert!(text.contains("5 B"), "binary size missing under -d:\n{}", text);
+    let app_line = text.lines().find(|l| l.contains("app.exe")).unwrap();
+    assert!(!app_line.contains("L3"), "binary line count under -d: {}", app_line);
 
     let (code, stdout, _) = run_in(root, &["-bin", "-c", "-d", "--lines"]);
     assert_eq!(code, 0);
     let compact = String::from_utf8(stdout).unwrap();
     assert!(compact.contains("bin/ 2L"), "compact dir total:\n{}", compact);
     assert!(!compact.contains("5L"), "compact included binary lines:\n{}", compact);
+    assert!(compact.contains("app.exe"), "-bin compact did not bypass -d:\n{}", compact);
+    assert!(compact.contains("5 B"), "compact binary size missing under -d:\n{}", compact);
 
     // Binary rows have size but no line count when -bin is active.
     let (code, stdout, _) = run_in(root, &["-bin", "-is", "*.txt", "--lines"]);
@@ -372,6 +378,55 @@ fn bin_lines_skip_binary_files_in_rows_and_directory_totals() {
         .find(|s| s.contains("app.exe"))
         .expect("binary json object missing");
     assert!(!app_obj.contains("\"Lines\""), "binary JSON counted lines: {}", app_obj);
+}
+
+#[test]
+fn summary_respects_listing_filters_and_combinations() {
+    let work = TempDir::new("sum-filters");
+    let root = &work.0;
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("tests")).unwrap();
+    fs::create_dir_all(root.join("node_modules/pkg")).unwrap();
+    fs::write(root.join("src/main.rs"), b"// c\nfn main() {\n}\n").unwrap();
+    fs::write(root.join("tests/test_main.rs"), b"# t\nfn t() {}\n").unwrap();
+    fs::write(root.join("README.md"), b"# Title\n\nDoc\n").unwrap();
+    fs::write(root.join("note.txt"), b"note\n").unwrap();
+    fs::write(root.join("node_modules/pkg/a.js"), b"const x=1;\n").unwrap();
+
+    let summary = |args: &[&str]| -> String {
+        let (code, stdout, stderr) = run_in(root, args);
+        assert_eq!(code, 0, "args {:?} stderr {}", args, String::from_utf8_lossy(&stderr));
+        assert!(stderr.is_empty(), "args {:?} stderr", args);
+        String::from_utf8(stdout).unwrap()
+    };
+
+    let all = summary(&["-sum"]);
+    assert!(all.contains("10 lines"), "all:\n{}", all);
+
+    let rs = summary(&["-sum", "-is", "*.rs"]);
+    assert!(rs.contains("5 lines"), "-is filter:\n{}", rs);
+    assert!(rs.contains("docs               0 lines"), "-is docs:\n{}", rs);
+
+    let no_tests = summary(&["-sum", "-xd", "tests"]);
+    assert!(no_tests.contains("8 lines"), "-xd filter:\n{}", no_tests);
+    assert!(no_tests.contains("tests              0 lines"), "-xd tests:\n{}", no_tests);
+
+    let no_txt = summary(&["-sum", "-xf", r"\.txt$"]);
+    assert!(no_txt.contains("9 lines"), "-xf filter:\n{}", no_txt);
+
+    let matched = summary(&["-sum", "-mf", "main", "0", "2"]);
+    assert!(matched.contains("3 lines"), "-mf filter:\n{}", matched);
+    assert!(matched.contains("docs               0 lines"), "-mf docs:\n{}", matched);
+
+    // -af works with or without -c with -sum and excludes node_modules.
+    for args in [
+        vec!["-sum", "-af"],
+        vec!["-sum", "-c", "-af"],
+        vec!["-sum", "-c", "-j", "-is", "*.rs"],
+    ] {
+        let out = summary(&args);
+        assert!(out.contains("5 lines"), "args {:?}:\n{}", args, out);
+    }
 }
 
 #[test]

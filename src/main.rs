@@ -50,8 +50,8 @@ Listing options
                  contained files.
   -bin, --bin    Show built binary files and the folders that contain
                  them, with sizes on the binary files. Combined with
-                 filters (-is, -af, -mf/-mfd, exclusions), binaries
-                 bypass the filters and are added to the filtered view.
+                 filters (-is, -af, -mf/-mfd, exclusions) or -d, binaries
+                 bypass those filters and are added to the filtered view.
                  Binary rows are bold yellow when colour is enabled.
                  Skips build-cache intermediates (Cargo target
                  build/deps, __pycache__/.pyc/rlib/pdb, node_modules).
@@ -66,7 +66,9 @@ Listing options
                  lines. Uses tokei language/comment counts; docs files
                  count as docs, test files as tests, and blank lines in
                  code files stay with production/tests; total is the sum
-                 of the four categories.
+                 of the four categories. Respects -a, -is, -x*,
+                 -mf/-mfd and -af (also with -c); display-only flags are
+                 ignored.
   -sp, --sort KEYS
                  Apply comma-separated sort keys at each level. Name
                  ascending is the default and breaks ties.
@@ -308,15 +310,17 @@ fn run() -> i32 {
         opts.depth = u32::MAX;
     }
     if opts.compact {
-        if opts.show_json {
-            eprintln!("dsa: -c cannot combine with -j");
-            return 2;
+        if !opts.summary {
+            if opts.show_json {
+                eprintln!("dsa: -c cannot combine with -j");
+                return 2;
+            }
+            if opts.show_counts || !opts.sort_keys.is_empty() {
+                eprintln!("dsa: -c is a clean tree, directories first; use --lines for line counts");
+                return 2;
+            }
         }
-        if opts.show_counts || !opts.sort_keys.is_empty() {
-            eprintln!("dsa: -c is a clean tree, directories first; use --lines for line counts");
-            return 2;
-        }
-    } else if opts.auto_filter {
+    } else if opts.auto_filter && !opts.summary {
         eprintln!("dsa: -af only applies with -c");
         return 2;
     }
@@ -403,7 +407,7 @@ fn render_listing(
     out: &mut dyn Write,
 ) -> io::Result<(u64, Vec<String>)> {
     if opts.summary {
-        summary::render(opts, canonical, out)?;
+        summary::render(opts, canonical, matches, out)?;
         return Ok((0, Vec::new()));
     }
     if opts.compact {
@@ -1207,12 +1211,10 @@ fn collect_entries(
                 }
             }
         } else {
-            if opts.directories_only {
-                continue;
-            }
             if is_binary {
-                // Include binary files even when other filters/exclusions
-                // would hide them.
+                // Binaries bypass other filters, exclusions and -d.
+            } else if opts.directories_only {
+                continue;
             } else if bin_only {
                 continue;
             } else {

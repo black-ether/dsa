@@ -58,8 +58,9 @@ Notes:
   contain them, with sizes on the binary files, in bold yellow when
   colour is enabled. Alone it shows only binaries; combined with
   filters (`--isolate`, `--auto-filter`, `--match-file`/`--match-folder`,
-  exclusions) the binaries bypass those filters and are added to the
-  filtered view, with size still shown alongside `--lines`/`--sizes`.
+  exclusions) or `--dirs-only` the binaries bypass those filters and are
+  added to the filtered view, with size still shown alongside
+  `--lines`/`--sizes`.
   Detection uses executable/shared-library extensions and magic bytes
   (ELF, Mach-O, PE, WebAssembly) on Linux, macOS and Windows. Build-cache
   intermediates are skipped: Cargo `target` `build`/`deps`/`incremental`
@@ -76,8 +77,12 @@ Notes:
   supported files; docs paths/extensions count as docs, test paths and
   names as tests, comment lines in code as comments, and remaining
   non-comment lines including blanks as production/tests). It respects
-  tokei's `.gitignore`/hidden defaults unless `--all` is given; `.git`
-  is always skipped.
+  the listing filters (`--all`, `--isolate`, `--exclude-*`,
+  `--match-file`/`--match-folder`, `--auto-filter`, including with
+  `--compact`); display-only flags (`--dirs-only`, `--depth`, `--index`,
+  `--folder-counts`, `--sizes`, `--lines`, `--sort`) do not change the
+  repo totals. It respects tokei's `.gitignore`/hidden defaults unless
+  `--all` is given; `.git` is always skipped.
 - `--auto-filter` applies only with `--compact`; an explicit `--isolate`
   replaces the auto-filter extension selection.
 - `--isolate bin` selects binaries (`exe`/`dll`/`so`/`dylib`/`bin` plus

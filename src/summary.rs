@@ -1,8 +1,10 @@
+use std::collections::HashSet;
 use std::io::{self, Write};
 use std::path::Path;
 
 use tokei::{Config, Languages};
 
+use crate::filter::MatchIndex;
 use crate::util::{ascii_lower, display_name};
 use crate::Options;
 
@@ -83,11 +85,31 @@ fn percent(part: u64, total: u64) -> f64 {
     }
 }
 
-pub fn render(opts: &Options, canonical: &Path, out: &mut dyn Write) -> io::Result<()> {
+pub fn render(
+    opts: &Options,
+    canonical: &Path,
+    matches: &MatchIndex,
+    out: &mut dyn Write,
+) -> io::Result<()> {
     let config = Config {
         hidden: Some(opts.show_hidden),
         no_ignore: Some(opts.show_hidden),
         ..Config::default()
+    };
+    let has_list_filters = !opts.isolate_patterns.is_empty()
+        || opts.auto_filter
+        || !opts.match_specs.is_empty()
+        || !opts.excluded_file_regexes.is_empty()
+        || !opts.excluded_dir_globs.is_empty()
+        || !opts.excluded_dir_regexes.is_empty();
+    let allowed: Option<HashSet<String>> = if has_list_filters {
+        Some(
+            crate::compact::selected_paths(opts, canonical, matches)
+                .into_iter()
+                .collect(),
+        )
+    } else {
+        None
     };
     let mut languages = Languages::new();
     languages.get_statistics(&[canonical], &[".git"], &config);
@@ -105,6 +127,11 @@ pub fn render(opts: &Options, canonical: &Path, out: &mut dyn Write) -> io::Resu
                 .unwrap_or(&report.name)
                 .to_string_lossy()
                 .replace('\\', "/");
+            if let Some(ref allowed) = allowed {
+                if !allowed.contains(&rel) {
+                    continue;
+                }
+            }
             let stats = report.stats.clone().summarise();
             let lines = stats.lines() as u64;
             if is_doc_path(&rel) {

@@ -198,6 +198,22 @@ pub fn render(
     })
 }
 
+/// Select file paths for summary mode using the normal listing filters,
+/// including compact git/plain traversal, isolate/match/exclusions and
+/// auto-filter (but without restricting to binaries).
+pub fn selected_paths(opts: &Options, target: &Path, matches: &MatchIndex) -> Vec<String> {
+    let git_mode = is_git_work_tree(target);
+    let mut rel_paths = if git_mode {
+        git_paths(opts, target)
+    } else {
+        plain_paths(opts, target)
+    };
+    rel_paths.sort_by(|a, b| fold_cmp(a, b));
+    rel_paths = filter_paths(opts, target, rel_paths, matches, git_mode);
+    let _ = apply_auto_filter(opts, matches, &mut rel_paths);
+    rel_paths
+}
+
 fn is_git_work_tree(target: &Path) -> bool {
     let output = match Command::new("git")
         .arg("rev-parse")
@@ -771,7 +787,11 @@ impl<'a> CompactRenderer<'a> {
             }
         }
         if self.opts.directories_only {
-            files.clear();
+            if self.opts.bin_flag {
+                files.retain(|&id| self.nodes[id].is_binary);
+            } else {
+                files.clear();
+            }
         }
         let depth_cap: i64 = if self.opts.depth_given {
             self.opts.depth as i64
