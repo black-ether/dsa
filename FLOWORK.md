@@ -47,9 +47,17 @@ Task-dependent — include when the task touches them, omit otherwise:
 - **Leftovers** — problems noticed, frictions during the task,
   briefly
 
+Every record ends with this header, left blank:
+
+```markdown
+## Original prompt
+```
+
 ## Commits and push
 
 - Commit at major steps, not only at the end.
+- Stage and add any task record changes (including the archive
+  move) before the final commit, so the record lands in it.
 - Push only if the task completed successfully. A failed or
   blocked task keeps its commits local; say so in the record.
 
