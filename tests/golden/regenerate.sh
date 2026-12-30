@@ -27,12 +27,33 @@ trap 'rm -rf -- "$work"' EXIT
 bash "$here/fixture_builder.sh" "$work/fixtures"
 
 mkdir -p "$here/expected"
-rm -f "$here"/expected/*
-
+declare -A s3_ids=()
 while IFS=$'\t' read -r -a fields || [[ ${#fields[@]} -gt 0 ]]; do
     [[ ${#fields[@]} -gt 0 ]] || continue
     id=${fields[0]}
     [[ -n $id && $id != \#* ]] || continue
+    if [[ ${fields[1]-} == s3 ]]; then
+        s3_ids[$id]=1
+    fi
+done < "$here/cases.tsv"
+for f in "$here"/expected/*; do
+    [[ -e $f ]] || continue
+    base=${f##*/}
+    id=${base%.*}
+    if [[ -z ${s3_ids[$id]+x} ]]; then
+        rm -f -- "$f"
+    fi
+done
+
+regenerated=0
+while IFS=$'\t' read -r -a fields || [[ ${#fields[@]} -gt 0 ]]; do
+    [[ ${#fields[@]} -gt 0 ]] || continue
+    id=${fields[0]}
+    [[ -n $id && $id != \#* ]] || continue
+    scope=${fields[1]}
+    if [[ $scope == s3 ]]; then
+        continue
+    fi
     fixture=${fields[2]}
     args=("${fields[@]:3}")
     fixture_dir=$work/fixtures/$fixture
@@ -81,6 +102,7 @@ for path in sys.argv[1:]:
     with open(path, "wb") as fh:
         fh.write(data)
 PY
+    regenerated=$((regenerated + 1))
 done < "$here/cases.tsv"
 
-printf 'regenerated %d cases\n' "$(find "$here/expected" -name '*.exit' | wc -l | tr -d ' ')"
+printf 'regenerated %d cases\n' "$regenerated"

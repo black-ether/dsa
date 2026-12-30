@@ -1,0 +1,328 @@
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static COUNTER: AtomicU64 = AtomicU64::new(0);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!(
+            "dsa-features-{}-{}-{}-{}",
+            tag,
+            std::process::id(),
+            COUNTER.fetch_add(1, Ordering::SeqCst),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        Self(dir)
+    }
+}
+
+impl Drop for TempDir {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn run_in(dir: &Path, args: &[&str]) -> (i32, Vec<u8>, Vec<u8>) {
+    let out = Command::new(env!("CARGO_BIN_EXE_dsa"))
+        .args(args)
+        .current_dir(dir)
+        .env("NO_COLOR", "1")
+        .env("COLUMNS", "100")
+        .env("LC_ALL", "C.UTF-8")
+        .env("TERM", "dumb")
+        .output()
+        .expect("run dsa");
+    (
+        out.status.code().unwrap_or(-1),
+        out.stdout,
+        out.stderr,
+    )
+}
+
+#[test]
+fn version_and_help_cover_s3_surface() {
+    let (code, stdout, stderr) = run_in(Path::new("."), &["--version"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let version = String::from_utf8(stdout).unwrap();
+    assert_eq!(version.trim(), format!("dsa {}", env!("CARGO_PKG_VERSION")));
+
+    let (code, stdout, stderr) = run_in(Path::new("."), &["--help"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let help = String::from_utf8(stdout).unwrap();
+    assert!(help.contains("dsa "), "help version footer missing");
+    assert!(help.contains("--out FILE"), "help --out missing");
+    assert!(help.contains("receipt line"), "help receipt missing");
+    assert!(
+        help.contains("Combine with -s for gray size suffixes"),
+        "help compact -s text missing"
+    );
+    assert!(
+        !help.contains("Cannot combine with -j, -f, -s or -sp"),
+        "help still rejects compact -s"
+    );
+    assert!(help.contains("--compact"), "long alias missing");
+    assert!(help.contains("--sizes"), "long alias missing");
+}
+
+#[test]
+fn compact_sizes_and_lines_work_together() {
+    let work = TempDir::new("compact-s");
+    fs::create_dir(work.0.join("sub")).unwrap();
+    fs::write(work.0.join("sub/a.txt"), b"aa\n").unwrap();
+    fs::write(work.0.join("sub/b.txt"), b"bb\n").unwrap();
+    fs::write(work.0.join("big.txt"), vec![b'\n'; 3001]).unwrap();
+
+    let (code, stdout, stderr) = run_in(&work.0, &["-c", "-s"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("sub/ 6 B"), "recursive dir size: {}", text);
+    assert!(text.contains("big.txt 2 KB"), "file size: {}", text);
+    assert!(!text.contains("L"), "unexpected line suffix without --lines");
+
+    let (code, stdout, stderr) = run_in(&work.0, &["-c", "-s", "--lines"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("sub/ 6 B"), "recursive dir size: {}", text);
+    assert!(text.contains("big.txt 2 KB 3001L"), "both suffixes: {}", text);
+    assert!(text.contains("a.txt 3 B 1L"), "small suffixes: {}", text);
+
+    let (code, stdout, _) = run_in(&work.0, &["-c", "-d", "-s"]);
+    assert_eq!(code, 0);
+    assert!(String::from_utf8(stdout).unwrap().contains("sub/ 6 B"));
+}
+
+#[test]
+fn agent_out_writes_plain_view_and_receipt() {
+    let work = TempDir::new("out");
+    let target = work.0.join("project");
+    fs::create_dir(&target).unwrap();
+    fs::write(target.join("a.txt"), b"a\n").unwrap();
+    fs::write(target.join("b.txt"), b"bb\n").unwrap();
+
+    let out_file = work.0.join("view.txt");
+    let (code, stdout, stderr) = run_in(
+        &work.0,
+        &[
+            "--out",
+            out_file.to_str().unwrap(),
+            "project",
+        ],
+    );
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let receipt = String::from_utf8(stdout).unwrap();
+    let bytes = fs::read(&out_file).unwrap();
+    let expected_receipt = format!(
+        "dsa: wrote {} (2 entries, {} bytes)\n",
+        out_file.to_str().unwrap(),
+        bytes.len()
+    );
+    assert_eq!(receipt, expected_receipt);
+    let (_, direct, _) = run_in(&work.0, &["project"]);
+    assert_eq!(bytes, direct, "agent view differs from normal plain view");
+    assert!(!bytes.windows(2).any(|w| w == b"\x1b["));
+
+    // JSON agent mode and empty listing both write a receipt/file.
+    let json_file = work.0.join("view.json");
+    let (code, stdout, _) = run_in(
+        &work.0,
+        &["--out", json_file.to_str().unwrap(), "--json", "project"],
+    );
+    assert_eq!(code, 0);
+    let bytes = fs::read(&json_file).unwrap();
+    assert!(bytes.starts_with(b"["));
+    assert!(String::from_utf8(stdout)
+        .unwrap()
+        .starts_with(&format!("dsa: wrote {} (2 entries,", json_file.to_str().unwrap())));
+
+    let empty = work.0.join("empty");
+    fs::create_dir(&empty).unwrap();
+    let empty_file = work.0.join("empty.txt");
+    let (code, stdout, _) = run_in(
+        &work.0,
+        &["--out", empty_file.to_str().unwrap(), "empty"],
+    );
+    assert_eq!(code, 0);
+    let bytes = fs::read(&empty_file).unwrap();
+    assert_eq!(
+        String::from_utf8(stdout).unwrap(),
+        format!(
+            "dsa: wrote {} (0 entries, {} bytes)\n",
+            empty_file.to_str().unwrap(),
+            bytes.len()
+        )
+    );
+
+    // Listing failure exits 1 and does not write a receipt/file.
+    let missing_file = work.0.join("missing.txt");
+    let (code, stdout, stderr) = run_in(
+        &work.0,
+        &["--out", missing_file.to_str().unwrap(), "no-such-dir"],
+    );
+    assert_eq!(code, 1);
+    assert!(stdout.is_empty());
+    assert!(String::from_utf8(stderr).unwrap().contains("cannot list directory"));
+    assert!(!missing_file.exists());
+
+    // Write failure exits 1 with a clear stderr message and no receipt.
+    let bad_file = work.0.join("no-such-dir/view.txt");
+    let (code, stdout, stderr) = run_in(
+        &work.0,
+        &["--out", bad_file.to_str().unwrap(), "project"],
+    );
+    assert_eq!(code, 1);
+    assert!(stdout.is_empty());
+    assert!(String::from_utf8(stderr).unwrap().contains("cannot write"));
+
+    let (code, stdout, stderr) = run_in(&work.0, &["--out"]);
+    assert_eq!(code, 2);
+    assert!(stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "dsa: --out expects a file path\n"
+    );
+}
+
+#[test]
+fn update_reports_up_to_date_against_mock_release() {
+    let work = TempDir::new("update");
+    let meta = work.0.join("release.json");
+    fs::write(
+        &meta,
+        format!(
+            r#"{{"tag_name":"v{}","assets":[]}}"#,
+            env!("CARGO_PKG_VERSION")
+        ),
+    )
+    .unwrap();
+    let url = format!(
+        "file://{}",
+        meta.to_string_lossy().replace('\\', "/")
+    );
+    let output = Command::new(env!("CARGO_BIN_EXE_dsa"))
+        .arg("--update")
+        .env("DSA_UPDATE_API_URL", url)
+        .output()
+        .expect("run --update");
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stderr.is_empty());
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        format!("dsa: already up to date ({})\n", env!("CARGO_PKG_VERSION"))
+    );
+}
+
+#[test]
+fn index_vars_file_protocol_works_for_both_shells() {
+    let work = TempDir::new("indexvars");
+    let files = work.0.join("dir");
+    fs::create_dir(&files).unwrap();
+    fs::write(files.join("b.txt"), b"b\n").unwrap();
+    fs::write(files.join("a.txt"), b"a\n").unwrap();
+
+    let (direct_code, direct_out, direct_err) = run_in(&work.0, &["-i", "dir"]);
+    assert_eq!(direct_code, 0);
+    assert!(direct_err.is_empty());
+
+    let bash_file = work.0.join("vars.sh");
+    let (code, stdout, stderr) = run_in(
+        &work.0,
+        &[
+            "-i",
+            "--index-vars-file",
+            bash_file.to_str().unwrap(),
+            "--shell=bash",
+            "dir",
+        ],
+    );
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    assert_eq!(stdout, direct_out, "protocol option changed stdout");
+    let bash_text = fs::read_to_string(&bash_file).unwrap();
+    assert!(bash_text.starts_with("_asd_index_var_count=2\n"));
+    assert!(bash_text.contains("a1='"));
+    assert!(bash_text.contains("/dir/a.txt'"));
+    assert!(bash_text.contains("a2='"));
+    assert!(bash_text.contains("/dir/b.txt'"));
+
+    let ps_file = work.0.join("vars.ps1");
+    let (code, stdout, stderr) = run_in(
+        &work.0,
+        &[
+            "-i",
+            "--index-vars-file",
+            ps_file.to_str().unwrap(),
+            "--shell=powershell",
+            "-j",
+            "dir",
+        ],
+    );
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    assert!(stdout.starts_with(b"["));
+    let ps_text = fs::read_to_string(&ps_file).unwrap();
+    assert!(ps_text.starts_with("$global:_asd_index_var_count = 2\n"));
+    assert!(ps_text.contains("$global:a1 = '"));
+    assert!(ps_text.contains("$global:a2 = '"));
+
+    // Empty listing still writes the count=0 file.
+    let empty = work.0.join("empty");
+    fs::create_dir(&empty).unwrap();
+    let empty_bash = work.0.join("empty.sh");
+    let (code, _, stderr) = run_in(
+        &work.0,
+        &[
+            "-i",
+            &format!("--index-vars-file={}", empty_bash.to_str().unwrap()),
+            "--shell",
+            "bash",
+            "empty",
+        ],
+    );
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    assert_eq!(
+        fs::read_to_string(&empty_bash).unwrap(),
+        "_asd_index_var_count=0\n"
+    );
+    let empty_ps = work.0.join("empty.ps1");
+    let (code, _, _) = run_in(
+        &work.0,
+        &[
+            "-i",
+            &format!("--index-vars-file={}", empty_ps.to_str().unwrap()),
+            "--shell=powershell",
+            "empty",
+        ],
+    );
+    assert_eq!(code, 0);
+    assert_eq!(
+        fs::read_to_string(&empty_ps).unwrap(),
+        "$global:_asd_index_var_count = 0\n"
+    );
+
+    // Invalid shell is a usage error.
+    let (code, stdout, stderr) = run_in(
+        &work.0,
+        &["-i", "--index-vars-file=x", "--shell=fish", "dir"],
+    );
+    assert_eq!(code, 2);
+    assert!(stdout.is_empty());
+    assert_eq!(
+        String::from_utf8(stderr).unwrap(),
+        "dsa: --shell expects bash or powershell\n"
+    );
+}

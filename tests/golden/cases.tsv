@@ -133,7 +133,6 @@ err-xf-invalid	s1	basic	-xf	[
 err-xdr-invalid	s1	basic	-xdr	(
 err-xf-missing	s1	basic	-xf
 err-xd-missing	s1	basic	-xd
-err-update	s1	basic	--update
 times-default	s1	times
 times-sort-la	s1	times	-sp	la
 times-sort-lad	s1	times	-sp	lad
@@ -293,9 +292,16 @@ err-is-missing	s2	basic	-is
 err-is-comma	s2	basic	-is	,
 err-c-j	s2	basic	-c	-j
 err-c-f	s2	basic	-c	-f
-err-c-s	s2	basic	-c	-s
 err-c-sp	s2	basic	-c	-sp	n
 err-af-alone	s2	basic	-af
 noise-compact	s2	noise	-c
 noise-compact-af	s2	noise	-c	-af
 noise-compact-af-is-py	s2	noise	-c	-af	-is	py
+basic-compact-s	s3	basic	-c	-s
+basic-compact-s-lines	s3	basic	-c	-s	--lines
+basic-compact-s-dirs	s3	basic	-c	-d	-s
+basic-compact-s-index	s3	basic	-c	-s	-i
+basic-compact-s-depth1	s3	basic	-c	-s	-l	1
+gev-compact-s	s3	gev	-c	-s
+gev-compact-s-lines	s3	gev	-c	-s	--lines
+bins-compact-s-is-bin	s3	bins	-c	-a	-is	bin	-s

@@ -1,0 +1,42 @@
+
+gev/
+├── .cache/data.bin 10 B
+├── .config/app.toml 19 B
+├── .github/workflows/ci.yml 18 B
+├── api/ 135 B
+│   ├── routes/routes.go 35 B
+│   ╰── server.go 29 B (+2 tests) 
+├── build/out.bin 8 B
+├── cmd/gev/main.go 29 B
+├── coverage/report.txt 16 B
+├── docs/ 52 B
+│   ├── archive/old/ARCHIVE.md 14 B
+│   ╰── changelog.md 12 B guide.md 26 B     
+├── fixtures/ 35 B
+│   ╰── data.json 18 B sample.go 17 B 
+├── internal/ 134 B
+│   ├── model/ 70 B
+│   │   ╰── model.go 35 B (+1 test) 
+│   ╰── store/ 64 B
+│       ╰── db.go 30 B (+1 test) 
+├── longnames/ 26 B
+│   ╰── *.txt ×7                                                                       
+│       this-is-a-very-long-file-name-that-forces-the-grid-column-outlier-path.txt 5 B 
+├── node_modules/pkg/index.js 20 B
+├── reports/ 114 B
+│   ╰── artifact*.rs ×5 file1.log 5 B   file2.log 5 B   file3.log 5 B   report-*.md ×4  
+├── target/debug/gev.exe 7 B
+├── tests/ 74 B
+│   ╰── integration_test.go 14 B test_flow.py 26 B        
+│       README.md 8 B            unit_test.py 26 B        
+├── tmp/scratch.txt 8 B
+├── unicode/ 31 B
+│   ╰── café.txt 6 B     emoji-😀.txt 6 B 中文.txt 7 B     日本語.md 12 B   
+├── vendor/lib/x.go 12 B
+├── web/ 308 B
+│   ├── components/ 116 B
+│   │   ╰── Button.tsx 34 B (+1 test) list.ts 34 B              
+│   ╰── styles.css 20 B           widget.ts 48 B (+2 tests) +1 other test             
+╰── app.py 24 B (+1 test)     helper.go 31 B (+2 tests) +1 other test             
+    Cargo.toml 23 B           main.go 29 B              
+    go.mod 32 B               README.md 11 B            

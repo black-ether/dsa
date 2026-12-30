@@ -7,7 +7,8 @@ use std::process::{Command, Stdio};
 
 use crate::colors::Colors;
 use crate::filter::{bin_match, has_bin_pattern, isolate_match, MatchIndex};
-use crate::util::{ascii_lower, bash_quote, fold_cmp, has_control, text_width};
+use crate::metrics;
+use crate::util::{ascii_lower, bash_quote, fold_cmp, has_control, join_posix, posix_display, text_width};
 use crate::Options;
 
 const IGNORED_DIRS: &[&str] = &[
@@ -85,8 +86,13 @@ struct Node {
     parent: usize,
     is_file: bool,
     children: Vec<usize>,
-    size: u64,
+    size: Option<u64>,
     lines: u64,
+}
+
+pub struct CompactResult {
+    pub entries: u64,
+    pub indexed: Vec<String>,
 }
 
 pub fn render(
@@ -96,7 +102,7 @@ pub fn render(
     root_name: &str,
     matches: &MatchIndex,
     out: &mut dyn Write,
-) -> io::Result<()> {
+) -> io::Result<CompactResult> {
     let git_mode = is_git_work_tree(target);
     let mut rel_paths = if git_mode {
         git_paths(opts, target)
@@ -107,7 +113,15 @@ pub fn render(
     rel_paths = filter_paths(opts, target, rel_paths, matches, git_mode);
     let auto_note = apply_auto_filter(opts, matches, &mut rel_paths);
     let (sizes, lines) = measure_paths(opts, target, &rel_paths);
-    let nodes = build_tree(root_name, &rel_paths, &sizes, &lines);
+    let mut nodes = build_tree(root_name, &rel_paths, &sizes, &lines);
+    if opts.show_size {
+        for idx in 1..nodes.len() {
+            if !nodes[idx].is_file {
+                let full = target.join(&nodes[idx].path);
+                nodes[idx].size = metrics::measure(&full, true, false).map(|(b, _)| b);
+            }
+        }
+    }
     let width = terminal_width();
 
     let root_shown = if has_control(root_name) {
@@ -125,15 +139,21 @@ pub fn render(
         opts,
         colors,
         target,
+        base: posix_display(target),
         width,
         nodes,
         index_count: 0,
+        entries: 0,
+        indexed: Vec::new(),
     };
     renderer.render_node(0, "", 0, out)?;
     if let Some(note) = auto_note {
         write!(out, "{}{}{}\n", colors.gray, note, colors.reset)?;
     }
-    Ok(())
+    Ok(CompactResult {
+        entries: renderer.entries,
+        indexed: renderer.indexed,
+    })
 }
 
 fn is_git_work_tree(target: &Path) -> bool {
@@ -438,32 +458,44 @@ fn apply_auto_filter(
     note
 }
 
-fn measure_paths(opts: &Options, target: &Path, rel_paths: &[String]) -> (Vec<u64>, Vec<u64>) {
+fn measure_paths(
+    opts: &Options,
+    target: &Path,
+    rel_paths: &[String],
+) -> (Vec<Option<u64>>, Vec<u64>) {
     let n = rel_paths.len();
-    let mut sizes = vec![0u64; n];
+    let mut sizes: Vec<Option<u64>> = vec![None; n];
     let mut lines = vec![0u64; n];
     let bin_isolated = has_bin_pattern(&opts.isolate_patterns);
-    if opts.show_lines {
+    if opts.show_size {
         for (i, rel) in rel_paths.iter().enumerate() {
             let full = target.join(rel);
-            sizes[i] = fs::symlink_metadata(&full).map(|m| m.len()).unwrap_or(0);
+            sizes[i] = metrics::measure(&full, true, false).map(|(b, _)| b);
         }
+    } else if opts.show_lines {
         for (i, rel) in rel_paths.iter().enumerate() {
-            if sizes[i] > 2 * 1024 * 1024 {
-                continue;
-            }
             let full = target.join(rel);
-            let is_file = fs::metadata(&full).map(|m| m.is_file()).unwrap_or(false);
-            if is_file {
-                lines[i] = count_lines(&full);
-            }
+            sizes[i] = Some(fs::symlink_metadata(&full).map(|m| m.len()).unwrap_or(0));
         }
     } else if bin_isolated {
         for (i, rel) in rel_paths.iter().enumerate() {
             let full = target.join(rel);
             let name = rel.rsplit('/').next().unwrap_or(rel);
             if isolate_match(&opts.isolate_patterns, name, Some(&full)) {
-                sizes[i] = fs::symlink_metadata(&full).map(|m| m.len()).unwrap_or(0);
+                sizes[i] = Some(fs::symlink_metadata(&full).map(|m| m.len()).unwrap_or(0));
+            }
+        }
+    }
+    if opts.show_lines {
+        for (i, rel) in rel_paths.iter().enumerate() {
+            let full = target.join(rel);
+            let cap_size = fs::symlink_metadata(&full).map(|m| m.len()).unwrap_or(0);
+            if cap_size > 2 * 1024 * 1024 {
+                continue;
+            }
+            let is_file = fs::metadata(&full).map(|m| m.is_file()).unwrap_or(false);
+            if is_file {
+                lines[i] = count_lines(&full);
             }
         }
     }
@@ -489,7 +521,7 @@ fn count_lines(path: &Path) -> u64 {
 fn build_tree(
     root_name: &str,
     rel_paths: &[String],
-    sizes: &[u64],
+    sizes: &[Option<u64>],
     lines: &[u64],
 ) -> Vec<Node> {
     let mut nodes = vec![Node {
@@ -498,7 +530,7 @@ fn build_tree(
         parent: usize::MAX,
         is_file: false,
         children: Vec::new(),
-        size: 0,
+        size: None,
         lines: 0,
     }];
     let mut dir_ids: HashMap<String, usize> = HashMap::new();
@@ -525,7 +557,7 @@ fn build_tree(
                     parent,
                     is_file: false,
                     children: Vec::new(),
-                    size: 0,
+                    size: None,
                     lines: 0,
                 });
                 nodes[parent].children.push(id);
@@ -541,7 +573,7 @@ fn build_tree(
             parent,
             is_file: true,
             children: Vec::new(),
-            size: sizes.get(i).copied().unwrap_or(0),
+            size: sizes.get(i).copied().unwrap_or(None),
             lines: lines.get(i).copied().unwrap_or(0),
         });
         nodes[parent].children.push(id);
@@ -577,23 +609,35 @@ struct CompactRenderer<'a> {
     opts: &'a Options,
     colors: &'a Colors,
     target: &'a Path,
+    base: String,
     width: i64,
     nodes: Vec<Node>,
     index_count: u64,
+    entries: u64,
+    indexed: Vec<String>,
 }
 
 impl<'a> CompactRenderer<'a> {
-    fn next_index_label(&mut self) -> String {
+    fn next_index_label(&mut self, id: usize) -> String {
         if self.opts.show_index {
             self.index_count += 1;
+            self.indexed
+                .push(join_posix(&self.base, &self.nodes[id].path));
             format!("[{}] ", self.index_count)
         } else {
             String::new()
         }
     }
 
+    fn size_suffix(&self, id: usize) -> String {
+        if !self.opts.show_size {
+            return String::new();
+        }
+        format!(" {}", metrics::format_size(self.nodes[id].size))
+    }
+
     fn bin_suffix(&self, id: usize) -> String {
-        if !has_bin_pattern(&self.opts.isolate_patterns) {
+        if self.opts.show_size || !has_bin_pattern(&self.opts.isolate_patterns) {
             return String::new();
         }
         let node = &self.nodes[id];
@@ -601,7 +645,7 @@ impl<'a> CompactRenderer<'a> {
         if !bin_match(&node.name, Some(&full)) {
             return String::new();
         }
-        format_bin_size(node.size)
+        format_bin_size(node.size.unwrap_or(0))
     }
 
     fn render_node(
@@ -673,7 +717,8 @@ impl<'a> CompactRenderer<'a> {
                     }
                 }
                 suffix.push_str(&self.bin_suffix(file_id));
-                let index_label = self.next_index_label();
+                let size_suffix = self.size_suffix(file_id);
+                let index_label = self.next_index_label(file_id);
                 write!(
                     out,
                     "{}{}{}{}{}/{}{}{}{}",
@@ -687,6 +732,13 @@ impl<'a> CompactRenderer<'a> {
                     label,
                     self.colors.reset
                 )?;
+                if !size_suffix.is_empty() {
+                    write!(
+                        out,
+                        "{}{}{}",
+                        self.colors.gray, size_suffix, self.colors.reset
+                    )?;
+                }
                 if !suffix.is_empty() {
                     write!(
                         out,
@@ -695,6 +747,7 @@ impl<'a> CompactRenderer<'a> {
                     )?;
                 }
                 writeln!(out)?;
+                self.entries += 1;
                 continue;
             }
             let shown = if has_control(&merged) {
@@ -702,10 +755,10 @@ impl<'a> CompactRenderer<'a> {
             } else {
                 merged
             };
-            let index_label = self.next_index_label();
+            let index_label = self.next_index_label(current);
             write!(
                 out,
-                "{}{}{}{}{}{}/\n",
+                "{}{}{}{}{}{}/",
                 prefix,
                 connector,
                 index_label,
@@ -713,6 +766,16 @@ impl<'a> CompactRenderer<'a> {
                 shown,
                 self.colors.reset
             )?;
+            let size_suffix = self.size_suffix(current);
+            if !size_suffix.is_empty() {
+                write!(
+                    out,
+                    "{}{}{}",
+                    self.colors.gray, size_suffix, self.colors.reset
+                )?;
+            }
+            writeln!(out)?;
+            self.entries += 1;
             if depth_cap >= 0 && level >= depth_cap {
                 let mut hidden_dirs = 0u64;
                 let mut hidden_files = 0u64;
@@ -859,6 +922,7 @@ impl<'a> CompactRenderer<'a> {
             }
         }
         let mut items: Vec<String> = Vec::new();
+        let mut size_suffixes: Vec<String> = Vec::new();
         let mut suffixes: Vec<String> = Vec::new();
         let mut suffix_colors: Vec<&'static str> = Vec::new();
         let mut run_emitted: HashSet<String> = HashSet::new();
@@ -874,6 +938,7 @@ impl<'a> CompactRenderer<'a> {
                             label = bash_quote(&label);
                         }
                         items.push(label);
+                        size_suffixes.push(String::new());
                         suffixes.push(String::new());
                         suffix_colors.push("");
                     }
@@ -884,8 +949,9 @@ impl<'a> CompactRenderer<'a> {
             if has_control(&label) {
                 label = bash_quote(&label);
             }
-            let index_label = self.next_index_label();
+            let index_label = self.next_index_label(id);
             label = format!("{}{}", index_label, label);
+            let size_suffix = self.size_suffix(id);
             let mut suffix = String::new();
             let mut suffix_color = self.colors.gray;
             if self.opts.show_lines {
@@ -903,25 +969,34 @@ impl<'a> CompactRenderer<'a> {
                 suffix.push_str(&format!(" (+{} tests)", count));
             }
             items.push(label);
+            size_suffixes.push(size_suffix);
             suffixes.push(suffix);
             suffix_colors.push(suffix_color);
         }
         if orphans == 1 {
             items.push("+1 other test".to_string());
+            size_suffixes.push(String::new());
             suffixes.push(String::new());
             suffix_colors.push("");
         } else if orphans > 1 {
             items.push(format!("+{} other tests", orphans));
+            size_suffixes.push(String::new());
             suffixes.push(String::new());
             suffix_colors.push("");
         }
         if items.is_empty() {
             return Ok(());
         }
+        self.entries += items.len() as u64;
         let widths: Vec<usize> = items
             .iter()
             .enumerate()
-            .map(|(i, item)| text_width(&format!("{}{}", item, suffixes[i])))
+            .map(|(i, item)| {
+                text_width(&format!(
+                    "{}{}{}",
+                    item, size_suffixes[i], suffixes[i]
+                ))
+            })
             .collect();
         let prefix_chars = prefix.len() as i64;
         let mut available = self.width - prefix_chars - 4;
@@ -967,6 +1042,7 @@ impl<'a> CompactRenderer<'a> {
                     &cells,
                     prefix,
                     &items,
+                    &size_suffixes,
                     &suffixes,
                     &suffix_colors,
                     &widths,
@@ -984,6 +1060,7 @@ impl<'a> CompactRenderer<'a> {
                             &cells,
                             prefix,
                             &items,
+                            &size_suffixes,
                             &suffixes,
                             &suffix_colors,
                             &widths,
@@ -997,6 +1074,7 @@ impl<'a> CompactRenderer<'a> {
                         &[i],
                         prefix,
                         &items,
+                        &size_suffixes,
                         &suffixes,
                         &suffix_colors,
                         &widths,
@@ -1012,6 +1090,7 @@ impl<'a> CompactRenderer<'a> {
                         &cells,
                         prefix,
                         &items,
+                        &size_suffixes,
                         &suffixes,
                         &suffix_colors,
                         &widths,
@@ -1027,6 +1106,7 @@ impl<'a> CompactRenderer<'a> {
                     &cells,
                     prefix,
                     &items,
+                    &size_suffixes,
                     &suffixes,
                     &suffix_colors,
                     &widths,
@@ -1045,6 +1125,7 @@ impl<'a> CompactRenderer<'a> {
         cells: &[usize],
         prefix: &str,
         items: &[String],
+        size_suffixes: &[String],
         suffixes: &[String],
         suffix_colors: &[&'static str],
         widths: &[usize],
@@ -1063,6 +1144,13 @@ impl<'a> CompactRenderer<'a> {
                 "{}{}{}",
                 self.colors.file, items[c], self.colors.reset
             )?;
+            if !size_suffixes[c].is_empty() {
+                write!(
+                    out,
+                    "{}{}{}",
+                    self.colors.gray, size_suffixes[c], self.colors.reset
+                )?;
+            }
             if !suffixes[c].is_empty() {
                 write!(
                     out,
@@ -1366,6 +1454,9 @@ mod tests {
             isolate_patterns: Vec::new(),
             match_specs: Vec::new(),
             target: ".".to_string(),
+            out_file: None,
+            index_vars_file: None,
+            index_shell: crate::indexvars::Shell::Bash,
         }
     }
 
@@ -1393,6 +1484,42 @@ mod tests {
         assert!(text.contains("\x1b[90m 1L\x1b[0m"));
         assert!(text.contains("[1] "));
         assert!(text.contains("[2] "));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compact_sizes_use_gray_and_combine_with_lines() {
+        let dir = temp_dir("sizes");
+        fs::write(dir.join("big.txt"), vec![b'\n'; 3001]).unwrap();
+        fs::write(dir.join("small.txt"), b"abc\n").unwrap();
+        fs::create_dir(dir.join("sub")).unwrap();
+        fs::write(dir.join("sub/a.txt"), b"aa\n").unwrap();
+        fs::write(dir.join("sub/b.txt"), b"bb\n").unwrap();
+        let mut opts = compact_opts(true, false);
+        opts.show_size = true;
+        let colors = Colors {
+            file: "\x1b[32m".to_string(),
+            folder: "\x1b[1;32m".to_string(),
+            gray: "\x1b[90m",
+            bold_white: "\x1b[1;37m",
+            reset: "\x1b[0m",
+            enabled: true,
+        };
+        let matches = MatchIndex::empty();
+        let mut out: Vec<u8> = Vec::new();
+        render(&opts, &colors, &dir, "sizes", &matches, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("\x1b[90m 6 B\x1b[0m"), "directory size suffix: {}", text);
+        assert!(
+            text.contains("\x1b[90m 2 KB\x1b[0m\x1b[1;37m 3001L\x1b[0m"),
+            "size + long-line suffixes: {}",
+            text
+        );
+        assert!(
+            text.contains("\x1b[90m 4 B\x1b[0m\x1b[90m 1L\x1b[0m"),
+            "size + line suffixes: {}",
+            text
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 

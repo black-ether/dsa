@@ -165,7 +165,7 @@ fn golden_suite_byte_for_byte() {
         assert!(fields.len() >= 3, "bad case line: {}", line);
         let id = fields[0];
         let scope = fields[1];
-        if scope != "s1" && scope != "s2" {
+        if scope != "s1" && scope != "s2" && scope != "s3" {
             continue;
         }
         let fixture = fields[2];
@@ -247,6 +247,11 @@ fn long_flag_aliases_match_short_twins() {
         (vec!["-c", "-l", "1"], vec!["--compact", "--depth", "1"]),
         (vec!["-c", "-i"], vec!["--compact", "--index"]),
         (vec!["-c", "--lines"], vec!["--compact", "--lines"]),
+        (vec!["-c", "-s"], vec!["--compact", "--sizes"]),
+        (
+            vec!["-c", "-s", "--lines"],
+            vec!["--compact", "--sizes", "--lines"],
+        ),
         (
             vec!["-l", "2", "-is", "md"],
             vec!["-l", "2", "--isolate", "md"],
@@ -264,17 +269,13 @@ fn long_flag_aliases_match_short_twins() {
 }
 
 #[test]
-fn compact_flag_errors_and_agent_stub() {
+fn compact_flag_errors() {
     let work = Work::new();
     let fixture_dir = work.fixtures.join("basic");
     let error_cases: Vec<(Vec<&str>, &str)> = vec![
         (vec!["-c", "-j"], "dsa: -c cannot combine with -j\n"),
         (
             vec!["-c", "-f"],
-            "dsa: -c is a clean tree, directories first; use --lines for line counts\n",
-        ),
-        (
-            vec!["-c", "-s"],
             "dsa: -c is a clean tree, directories first; use --lines for line counts\n",
         ),
         (
@@ -316,10 +317,6 @@ fn compact_flag_errors_and_agent_stub() {
             args
         );
     }
-    let (code, stdout, stderr) = run_dsa(&fixture_dir, &["--out".into(), "view.txt".into()]);
-    assert_eq!(code, 2);
-    assert!(stdout.is_empty());
-    assert!(String::from_utf8_lossy(&stderr).contains("not implemented yet"));
 }
 
 #[test]

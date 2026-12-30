@@ -2,7 +2,9 @@ mod colors;
 mod compact;
 mod filter;
 mod glob;
+mod indexvars;
 mod metrics;
+mod update;
 mod util;
 
 use std::cmp::Ordering;
@@ -19,7 +21,8 @@ use glob::GlobMatcher;
 use regex::{Regex, RegexBuilder};
 use util::{ascii_lower, bash_quote, display_name, env_path, fold_cmp, join_posix, json_string, posix_display};
 
-const HELP: &str = r#"Usage
+const HELP: &str = concat!(
+    r#"Usage
   dsa [OPTIONS] [PATH]
   dsa [OPTIONS] -- PATH
 
@@ -39,7 +42,8 @@ Listing options
                  to include an Index field and share the numbered paths.
   -f, --folder-counts
                  Show immediate folder counts as [files/directories | F/D].
-  -s, --sizes    Show file sizes and recursive folder sizes.
+  -s, --sizes    Show file sizes and recursive folder sizes. In compact
+                 mode, adds gray size suffixes instead.
   --lines        Show file newline counts as L<number>, like wc -l.
   -sp, --sort KEYS
                  Apply comma-separated sort keys at each level. Name
@@ -73,18 +77,20 @@ Other options
                  line, each directory's files packed into a column
                  grid, runs of similarly named files collapsed
                  (report-*.md x7), and test files folded into the
-                 file they test (helper.go (+1 test)). No counts,
-                 sizes or summary header. Inside a git repo the file
+                 file they test (helper.go (+1 test)). No counts or
+                 summary header; sizes only with -s. Inside a git repo the file
                  list is git's (tracked + untracked, .gitignore
                  respected); elsewhere it is a plain walk.
                  Dot-directories are included; -a also includes
                  gitignored files (target/ and friends), which are
                  otherwise left out. Unlimited depth by default;
                  -l LEVEL caps it and hidden levels are summarised.
-                 Combine with --lines for line counts (dark gray,
-                 bold white over 3000 lines), or -i to number entries
+                 Combine with -s for gray size suffixes (recursive
+                 folder sizes, matching -s units), with --lines for
+                 line counts (dark gray, bold white over 3000 lines),
+                 with both to show both, or with -i to number entries
                  in display order (collapsed runs and folded tests
-                 get no number). Cannot combine with -j, -f, -s or -sp.
+                 get no number). Cannot combine with -j, -f or -sp.
   -af, --auto-filter
                  With -c: codemap-style auto filter. Skips temp,
                  fixture, cache, target, node_modules, vendor,
@@ -114,15 +120,27 @@ Other options
   -mfd, --match-folder NAME [SECONDS [DEPTH]]
                  Same, for folders; a matched folder shows its
                  contents within the display depth.
-  --out FILE     Write the view to a file (not implemented yet).
+  --out FILE     Write the view to FILE (plain, no color) and print one
+                 receipt line: dsa: wrote <path> (<n> entries, <bytes> bytes).
+                 Exit status reflects listing success.
+  --version      Show the version.
+  --index-vars-file FILE
+                 Wrapper protocol: write $aN index assignments and the
+                 count to FILE (works with --shell, default bash).
+  --shell MODE   Shell syntax for --index-vars-file: bash or powershell.
   -h, --help     Show this help.
-  --update       Update and reload dsa from the latest release.
+  --update       Update dsa from the latest release.
   --             Treat subsequent arguments as literal paths.
 
 Set NO_COLOR=1 for plain terminal output. JSON and redirected output
 are plain automatically. File and folder colors come from
 ~/.config/powerpath-bash/colors.conf (file=green, folder=bold green).
-"#;
+
+"#,
+    "dsa ",
+    env!("CARGO_PKG_VERSION"),
+    "\n"
+);
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum SortKey {
@@ -164,6 +182,9 @@ struct Options {
     isolate_patterns: Vec<IsolatePattern>,
     match_specs: Vec<MatchSpec>,
     target: String,
+    out_file: Option<String>,
+    index_vars_file: Option<String>,
+    index_shell: indexvars::Shell,
 }
 
 struct Entry {
@@ -193,6 +214,8 @@ struct Renderer<'a> {
     colors: &'a Colors,
     base: String,
     index_count: u64,
+    entries: u64,
+    indexed: Vec<String>,
     matches: &'a MatchIndex,
 }
 
@@ -204,8 +227,7 @@ fn main() {
 fn run() -> i32 {
     let args: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
     if args.len() == 1 && args[0] == "--update" {
-        eprintln!("dsa: run install.sh and reload Bash to enable updates");
-        return 1;
+        return update::run();
     }
     let mut opts = match parse_args(&args) {
         Ok(o) => o,
@@ -252,7 +274,7 @@ fn run() -> i32 {
             eprintln!("dsa: -c cannot combine with -j");
             return 2;
         }
-        if opts.show_counts || opts.show_size || !opts.sort_keys.is_empty() {
+        if opts.show_counts || !opts.sort_keys.is_empty() {
             eprintln!("dsa: -c is a clean tree, directories first; use --lines for line counts");
             return 2;
         }
@@ -262,49 +284,131 @@ fn run() -> i32 {
     }
 
     let base = posix_display(&canonical);
-    let colors = Colors::for_stdout(opts.show_json);
-    let stdout = io::stdout();
-    let mut out = BufWriter::new(stdout.lock());
-    let mut renderer = Renderer {
-        opts: &opts,
-        colors: &colors,
-        base,
-        index_count: 0,
-        matches: &matches,
+    let colors = if opts.out_file.is_some() {
+        Colors::plain()
+    } else {
+        Colors::for_stdout(opts.show_json)
     };
-
-    let result: io::Result<()> = (|| {
-        if opts.compact {
-            let root = root_name_of(&canonical);
-            compact::render(&opts, &colors, &canonical, &root, &matches, &mut out)?;
-        } else if opts.show_json {
-            out.write_all(b"[")?;
-            renderer.render_json_tree(&canonical, "", opts.depth, &mut out)?;
-            out.write_all(b"]\n")?;
-        } else {
-            let root = renderer.root_name(&canonical);
-            write!(
-                out,
-                "\n{}{}{}{}/{}\n",
-                colors.folder,
-                display_name(&root),
-                colors.reset,
-                colors.gray,
-                colors.reset
-            )?;
-            renderer.render_text_tree(&canonical, "", "", opts.depth, &mut out)?;
-            if opts.depth == 0 {
-                out.write_all(b"\n")?;
+    if let Some(out_arg) = opts.out_file.clone() {
+        let mut buffer: Vec<u8> = Vec::new();
+        let (entries, indexed) =
+            match render_listing(&opts, &colors, &canonical, &base, &matches, &mut buffer) {
+                Ok(v) => v,
+                Err(_) => return 1,
+            };
+        let out_path = env_path(OsStr::new(&out_arg));
+        if let Err(err) = fs::write(&out_path, &buffer) {
+            eprintln!(
+                "dsa: cannot write {}: {}",
+                bash_quote(&out_arg),
+                err
+            );
+            return 1;
+        }
+        if let Some(ref idx_path) = opts.index_vars_file {
+            let path = env_path(OsStr::new(idx_path));
+            if let Err(err) = indexvars::write_file(&path, opts.index_shell, &indexed) {
+                eprintln!(
+                    "dsa: cannot write index variables {}: {}",
+                    bash_quote(idx_path),
+                    err
+                );
+                return 1;
             }
         }
-        out.flush()
-    })();
-    if result.is_err() {
+        let mut stdout = io::stdout();
+        if writeln!(
+            stdout,
+            "dsa: wrote {} ({} entries, {} bytes)",
+            out_arg,
+            entries,
+            buffer.len()
+        )
+        .is_err()
+        {
+            return 1;
+        }
+        return 0;
+    }
+
+    let stdout = io::stdout();
+    let mut out = BufWriter::new(stdout.lock());
+    let (entries, indexed) =
+        match render_listing(&opts, &colors, &canonical, &base, &matches, &mut out) {
+            Ok(v) => v,
+            Err(_) => return 1,
+        };
+    let _ = entries;
+    if out.flush().is_err() {
         return 1;
+    }
+    if let Some(ref idx_path) = opts.index_vars_file {
+        let path = env_path(OsStr::new(idx_path));
+        if let Err(err) = indexvars::write_file(&path, opts.index_shell, &indexed) {
+            eprintln!(
+                "dsa: cannot write index variables {}: {}",
+                bash_quote(idx_path),
+                err
+            );
+            return 1;
+        }
     }
     0
 }
 
+fn render_listing(
+    opts: &Options,
+    colors: &Colors,
+    canonical: &Path,
+    base: &str,
+    matches: &MatchIndex,
+    out: &mut dyn Write,
+) -> io::Result<(u64, Vec<String>)> {
+    if opts.compact {
+        let root = root_name_of(canonical);
+        let result = compact::render(opts, colors, canonical, &root, matches, out)?;
+        Ok((result.entries, result.indexed))
+    } else if opts.show_json {
+        let mut renderer = Renderer {
+            opts,
+            colors,
+            base: base.to_string(),
+            index_count: 0,
+            entries: 0,
+            indexed: Vec::new(),
+            matches,
+        };
+        out.write_all(b"[")?;
+        renderer.render_json_tree(canonical, "", opts.depth, out)?;
+        out.write_all(b"]\n")?;
+        Ok((renderer.entries, renderer.indexed))
+    } else {
+        let mut renderer = Renderer {
+            opts,
+            colors,
+            base: base.to_string(),
+            index_count: 0,
+            entries: 0,
+            indexed: Vec::new(),
+            matches,
+        };
+        let root = renderer.root_name(canonical);
+        write!(
+            out,
+            "\n{}{}{}{}/{}\n",
+            colors.folder,
+            display_name(&root),
+            colors.reset,
+            colors.gray,
+            colors.reset
+        )?;
+        renderer.render_text_tree(canonical, "", "", opts.depth, out)?;
+        if opts.depth == 0 {
+            out.write_all(b"\n")?;
+        }
+        Ok((renderer.entries, renderer.indexed))
+    }
+}
 fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
     let mut opts = Options {
         show_hidden: false,
@@ -326,6 +430,9 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
         isolate_patterns: Vec::new(),
         match_specs: Vec::new(),
         target: ".".to_string(),
+        out_file: None,
+        index_vars_file: None,
+        index_shell: indexvars::Shell::Bash,
     };
     let mut have_target = false;
     let mut literal = false;
@@ -333,9 +440,42 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
     while i < args.len() {
         let current = args[i].to_string_lossy().into_owned();
         if !literal {
+            if let Some((name, val)) = current.split_once('=') {
+                if matches!(name, "--out" | "--index-vars-file" | "--shell") {
+                    let value = val.to_string();
+                    i += 1;
+                    if value.is_empty() {
+                        match name {
+                            "--out" => eprintln!("dsa: --out expects a file path"),
+                            "--index-vars-file" => {
+                                eprintln!("dsa: --index-vars-file expects a file path")
+                            }
+                            _ => eprintln!("dsa: --shell expects bash or powershell"),
+                        }
+                        return Err(2);
+                    }
+                    match name {
+                        "--out" => opts.out_file = Some(value),
+                        "--index-vars-file" => opts.index_vars_file = Some(value),
+                        _ => match ascii_lower(&value).as_str() {
+                            "bash" => opts.index_shell = indexvars::Shell::Bash,
+                            "powershell" => opts.index_shell = indexvars::Shell::PowerShell,
+                            _ => {
+                                eprintln!("dsa: --shell expects bash or powershell");
+                                return Err(2);
+                            }
+                        },
+                    }
+                    continue;
+                }
+            }
             match current.as_str() {
                 "-h" | "--help" => {
                     print!("{}", HELP);
+                    return Err(0);
+                }
+                "-V" | "--version" => {
+                    println!("dsa {}", env!("CARGO_PKG_VERSION"));
                     return Err(0);
                 }
                 "-a" | "--all" => {
@@ -477,9 +617,39 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
                     });
                     continue;
                 }
-                "--out" => {
-                    eprintln!("dsa: agent mode (--out) is not implemented yet");
-                    return Err(2);
+                "--out" | "--index-vars-file" | "--shell" => {
+                    let flag = current.clone();
+                    let value = if i + 1 < args.len() {
+                        let v = args[i + 1].to_string_lossy().into_owned();
+                        i += 2;
+                        v
+                    } else {
+                        i += 1;
+                        String::new()
+                    };
+                    if value.is_empty() {
+                        match flag.as_str() {
+                            "--out" => eprintln!("dsa: --out expects a file path"),
+                            "--index-vars-file" => {
+                                eprintln!("dsa: --index-vars-file expects a file path")
+                            }
+                            _ => eprintln!("dsa: --shell expects bash or powershell"),
+                        }
+                        return Err(2);
+                    }
+                    match flag.as_str() {
+                        "--out" => opts.out_file = Some(value),
+                        "--index-vars-file" => opts.index_vars_file = Some(value),
+                        _ => match ascii_lower(&value).as_str() {
+                            "bash" => opts.index_shell = indexvars::Shell::Bash,
+                            "powershell" => opts.index_shell = indexvars::Shell::PowerShell,
+                            _ => {
+                                eprintln!("dsa: --shell expects bash or powershell");
+                                return Err(2);
+                            }
+                        },
+                    }
+                    continue;
                 }
                 "--" => {
                     literal = true;
@@ -653,6 +823,8 @@ impl<'a> Renderer<'a> {
             let continuation = if is_last { "    " } else { "│   " };
             let label = if self.opts.show_index {
                 self.index_count += 1;
+                self.indexed
+                    .push(join_posix(&self.base, &entry.rel));
                 format!("[{}] ", self.index_count)
             } else {
                 String::new()
@@ -704,6 +876,7 @@ impl<'a> Renderer<'a> {
                 )?;
             }
             write!(out, "\n")?;
+            self.entries += 1;
             let descend = entry.is_dir && depth > 0 && !entry.is_symlink;
             if descend {
                 let child_indent = format!("{}{}", indent, continuation);
@@ -743,6 +916,8 @@ impl<'a> Renderer<'a> {
             )?;
             if self.opts.show_index {
                 self.index_count += 1;
+                self.indexed
+                    .push(join_posix(&self.base, &entry.rel));
                 write!(out, ",\"Index\":{}", self.index_count)?;
             }
             if self.opts.show_counts && entry.is_dir {
@@ -786,6 +961,7 @@ impl<'a> Renderer<'a> {
                 out.write_all(b"]")?;
             }
             out.write_all(b"}")?;
+            self.entries += 1;
         }
         Ok(())
     }
@@ -1137,6 +1313,9 @@ mod tests {
             isolate_patterns: Vec::new(),
             match_specs: Vec::new(),
             target: ".".to_string(),
+            out_file: None,
+            index_vars_file: None,
+            index_shell: indexvars::Shell::Bash,
         };
         let colors = Colors {
             file: "\x1b[31m".to_string(),
@@ -1151,6 +1330,8 @@ mod tests {
             colors: &colors,
             base: dir.to_string_lossy().replace('\\', "/"),
             index_count: 0,
+            entries: 0,
+            indexed: Vec::new(),
             matches: &MatchIndex::empty(),
         };
         let mut out: Vec<u8> = Vec::new();

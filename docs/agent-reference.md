@@ -1,0 +1,87 @@
+# dsa — agent reference
+
+`dsa` renders directory trees deterministically. Prefer the long flag
+names in transcripts: they are self-documenting and avoid invented
+short-flag combinations.
+
+## Generating a view for Jo
+
+Generate the view with `dsa` and write it to a file; show Jo the file
+path (and the one-line receipt), and do **not** paste the tree into the
+conversation context just to relay it.
+
+```bash
+dsa --compact --auto-filter --out .dsa-view.txt ./project
+# stdout: dsa: wrote .dsa-view.txt (42 entries, 1837 bytes)
+```
+
+- `--out FILE` writes the view plain (no colour) to `FILE` and prints
+  one receipt line to stdout:
+  `dsa: wrote <path> (<n> entries, <bytes> bytes)`.
+- `<n> entries` counts entries in the generated view: rows for a tree,
+  objects for JSON, and visible directory rows plus grid cells for
+  compact output (a collapsed run is one cell; folded tests are folded
+  into their subject).
+- `<bytes>` is the exact file size of `FILE`.
+- Exit status reflects listing success; listing errors and write errors
+  are reported on stderr and exit non-zero.
+- Read the file only when you need details; show Jo the path first.
+
+Useful long forms:
+
+```bash
+dsa --compact --sizes               # -c -s: gray recursive size suffixes
+dsa --compact --sizes --lines       # -c -s --lines: both suffixes
+dsa --compact --auto-filter         # -c -af
+dsa --isolate '*.md'                # -is
+dsa --match-file README.md 30 2     # -mf NAME [SECONDS [DEPTH]]
+dsa --match-folder docs             # -mfd
+dsa --exclude-file '\.log$' --exclude-dir 'node_modules' --exclude-dir-regex '^cache-[0-9]+$'
+dsa --sort df,nd                    # -sp
+dsa --json --index --folder-counts --depth 2
+dsa --all --dirs-only --sizes --lines
+```
+
+Notes:
+
+- `--compact` rejects `--json`, `--folder-counts` and `--sort`; `-s` and
+  `--lines` are supported in compact mode. Sizes use whole units
+  (`800 B`, `1 KB`) matching non-compact `--sizes`; folder sizes are
+  recursive. Lines are newline counts like `wc -l`; counts over 3000 are
+  bold white in compact mode.
+- `--auto-filter` applies only with `--compact`; an explicit `--isolate`
+  replaces the auto-filter extension selection.
+- `--isolate bin` selects binaries (`exe`/`dll`/`so`/`dylib`/`bin` plus
+  extensionless executables).
+- `--match-file` / `--match-folder` names are exact or shell glob,
+  case-sensitive; optional age is in seconds (`0` = any age), optional
+  depth is levels below current directory (`0` = current directory only).
+  Search depth sets display depth unless `--depth` caps it.
+- Exclusions are case-insensitive and apply at every depth; regexes use
+  Rust `regex` syntax. Folder counts and sizes are measured before
+  exclusions.
+- Colours: `~/.config/powerpath-bash/colors.conf` (`file=`, `folder=`),
+  disabled by `NO_COLOR=1`, redirection, JSON or `TERM=dumb`.
+
+## Numbered listings and wrappers
+
+`dsa --index` numbers entries in display order and the thin shell
+wrappers publish them as `$a1`, `$a2`, ... in the caller's shell:
+
+```bash
+dsa -i -l 1 ./project   # after sourcing wrappers/dsa.bash or wrappers/dsa.ps1
+rm "$a3"
+```
+
+- Wrappers invoke the binary and preserve its stdout, stderr and exit
+  code. They do not implement tree logic and have no Bash/PowerShell
+  fallback.
+- A shorter listing unsets leftover `$aN` variables; an empty listing
+  clears all of them. Plain listings without `-i` leave `$aN` alone.
+- Binary discovery looks beside the wrapper first, then on `PATH`; a
+  missing binary is a clear stderr error with exit code 127.
+- Wrapper protocol (internal): `--index-vars-file=FILE --shell=bash|powershell`
+  writes the full new `$aN` set and `_asd_index_var_count` to `FILE`
+  (even for an empty listing, with count 0); stdout stays the clean view.
+  The wrapper sources and deletes the temp file and owns unsetting the
+  stale tail.
