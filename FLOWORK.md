@@ -54,10 +54,11 @@ Every record ends with this header, left blank by the agent
 ## Original prompt
 ```
 
-Before finalising, re-read the record file from disk and preserve
-anything already in it — especially under `## Original prompt`.
-Never rewrite the whole record from memory; edit it in place.
-Rewriting clobbers edits Jo made while the task ran.
+The agent owns everything above `## Original prompt`; Jo owns
+everything under it. The agent never writes at or after that
+header: fill fields with targeted edits above the header, never
+rewrite the whole record. That way Jo's pasted prompt survives
+finalising without the agent needing to re-read it.
 
 ## Commits and push
 
