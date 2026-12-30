@@ -320,6 +320,9 @@ fn walk_bin(opts: &Options, dir: &Path, prefix: &str, out: &mut Vec<String>) {
         if bin_path_skipped(&rel) {
             continue;
         }
+        if !crate::project::path_in_scope(opts.bin_scope.as_ref(), &rel) {
+            continue;
+        }
         let ft = match item.file_type() {
             Ok(ft) => ft,
             Err(_) => continue,
@@ -327,10 +330,11 @@ fn walk_bin(opts: &Options, dir: &Path, prefix: &str, out: &mut Vec<String>) {
         let path = item.path();
         if ft.is_dir() {
             walk_bin(opts, &path, &rel, out);
-        } else if ft.is_file() || ft.is_symlink() {
-            if strict_bin_match(&name, Some(&path)) {
-                out.push(rel);
-            }
+        } else if (ft.is_file() || ft.is_symlink())
+            && crate::project::file_in_scope(opts.bin_scope.as_ref(), &rel)
+            && strict_bin_match(&name, Some(&path))
+        {
+            out.push(rel);
         }
     }
 }
@@ -1641,6 +1645,7 @@ mod tests {
             index_vars_file: None,
             index_shell: crate::indexvars::Shell::Bash,
             bin_flag: false,
+            bin_scope: None,
             summary: false,
         }
     }

@@ -52,7 +52,7 @@ dsa -c                    # compact whole-repo tree
 dsa -c -af                # compact with auto filter
 dsa -c -s                 # compact with recursive sizes
 dsa -d --lines            # recursive line totals for each directory
-dsa -bin                  # binaries with sizes and containing folders
+dsa -bin                  # built binaries (project-aware) with sizes
 dsa -sum                  # production/tests/docs/comments line summary
 dsa -i -l 1               # numbered entries and shell $aN variables
 dsa --out view.txt -c     # write view to a file, print a receipt

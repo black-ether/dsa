@@ -62,15 +62,19 @@ Notes:
   added to the filtered view, with size still shown alongside
   `--lines`/`--sizes`.
   Detection uses executable/shared-library extensions and magic bytes
-  (ELF, Mach-O, PE, WebAssembly) on Linux, macOS and Windows. Build-cache
+  (ELF, Mach-O, PE, WebAssembly) on Linux, macOS and Windows. The project
+  type is chosen by the dominant tokei language line share: Rust searches
+  `target/release` only (not `target/debug`), Go searches `bin`/`dist`/
+  `build`, C/C++ search `build`/`bin`/`dist`/`out`, Zig searches
+  `zig-out/bin`, and other known layouts are hardcoded per language;
+  unrecognised project types fall back to scanning the tree. Build-cache
   intermediates are skipped: Cargo `target` `build`/`deps`/`incremental`
   dirs, `__pycache__`/`.pyc`, `.rlib`/`.pdb`, `node_modules`, `.git`.
-  Final outputs under `target/debug/<bin>` or `target/release/<bin>`
-  and generic `build/<bin>` dirs are shown; if nothing has been built,
-  nothing is listed. It searches all depths unless `--depth` caps it;
-  `-d` shows only the folders containing binaries; add `--sizes` for
-  recursive folder sizes too. With `--lines`, binary files (and build
-  cache artifacts) are excluded from line counts; binary rows show only
+  If nothing has been built in the detected output dirs, nothing is
+  listed. It searches all depths unless `--depth` caps it; `-d` shows
+  only the folders containing binaries; add `--sizes` for recursive
+  folder sizes too. With `--lines`, binary files (and build cache
+  artifacts) are excluded from line counts; binary rows show only
   their size.
 - `-sum` / `--summary` appends a bare two-line summary (categories
   with percentages, then total) to the view, with percentages of total

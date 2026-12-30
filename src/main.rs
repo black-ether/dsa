@@ -4,6 +4,7 @@ mod filter;
 mod glob;
 mod indexvars;
 mod metrics;
+mod project;
 mod summary;
 mod update;
 mod util;
@@ -19,6 +20,7 @@ use std::time::SystemTime;
 
 use colors::Colors;
 use filter::{bin_path_skipped, isolate_match, strict_bin_match, IsolatePattern, MatchIndex, MatchSpec};
+use project::BinScope;
 use glob::GlobMatcher;
 use regex::{Regex, RegexBuilder};
 use util::{ascii_lower, bash_quote, display_name, env_path, fold_cmp, join_posix, json_string, posix_display};
@@ -54,13 +56,18 @@ Listing options
                  filters (-is, -af, -mf/-mfd, exclusions) or -d, binaries
                  bypass those filters and are added to the filtered view.
                  Binary rows are bold yellow when colour is enabled.
-                 Skips build-cache intermediates (Cargo target
-                 build/deps, __pycache__/.pyc/rlib/pdb, node_modules).
-                 Detects executable/shared binary extensions plus ELF,
-                 Mach-O, PE and wasm magic bytes on every platform;
-                 searches all depths unless -l caps it. With --lines,
-                 binary files are excluded from line counts (only their
-                 size is shown). Add -s for folder sizes.
+                 Detects the project type by dominant tokei language line
+                 share and searches its conventional output dirs (Rust:
+                 target/release only; Go: bin/dist/build; C/C++: build/
+                 bin/dist/out; Zig: zig-out/bin; etc.). Unknown project
+                 types fall back to scanning the tree. Skips build-cache
+                 intermediates (Cargo target build/deps, __pycache__/
+                 .pyc/rlib/pdb, node_modules). Detects executable/shared
+                 binary extensions plus ELF, Mach-O, PE and wasm magic
+                 bytes on every platform; searches all depths unless -l
+                 caps it. With --lines, binary files are excluded from
+                 line counts (only their size is shown). Add -s for
+                 folder sizes.
   -sum, --sum, --summary
                  Append a bare two-line repository line summary to the
                  view: production, tests, docs and comments with
@@ -212,6 +219,7 @@ struct Options {
     index_vars_file: Option<String>,
     index_shell: indexvars::Shell,
     bin_flag: bool,
+    bin_scope: Option<BinScope>,
     summary: bool,
 }
 
@@ -312,6 +320,9 @@ fn run() -> i32 {
     }
     if opts.bin_flag && !opts.depth_given && !opts.compact && !opts.directories_only {
         opts.depth = u32::MAX;
+    }
+    if opts.bin_flag {
+        opts.bin_scope = project::detect_bin_scope(&canonical, opts.show_hidden);
     }
     if opts.compact {
         if opts.show_json {
@@ -515,6 +526,7 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
         index_vars_file: None,
         index_shell: indexvars::Shell::Bash,
         bin_flag: false,
+        bin_scope: None,
         summary: false,
     };
     let mut have_target = false;
@@ -1363,6 +1375,9 @@ fn collect_bin_entries(
         if bin_path_skipped(&rel) {
             continue;
         }
+        if !project::path_in_scope(opts.bin_scope.as_ref(), &rel) {
+            continue;
+        }
         let is_symlink = fs::symlink_metadata(&path)
             .map(|m| m.file_type().is_symlink())
             .unwrap_or(false);
@@ -1383,7 +1398,10 @@ fn collect_bin_entries(
                     bin_layer: true,
                 });
             }
-        } else if (is_file || is_symlink) && strict_bin_match(&name, Some(&path)) {
+        } else if (is_file || is_symlink)
+            && project::file_in_scope(opts.bin_scope.as_ref(), &rel)
+            && strict_bin_match(&name, Some(&path))
+        {
             entries.push(Entry {
                 name,
                 rel,
@@ -1422,6 +1440,9 @@ fn bin_has_match(opts: &Options, dir: &Path, rel_prefix: &str, depth: u32) -> bo
         if bin_path_skipped(&rel) {
             continue;
         }
+        if !project::path_in_scope(opts.bin_scope.as_ref(), &rel) {
+            continue;
+        }
         let ft = match item.file_type() {
             Ok(ft) => ft,
             Err(_) => continue,
@@ -1430,10 +1451,11 @@ fn bin_has_match(opts: &Options, dir: &Path, rel_prefix: &str, depth: u32) -> bo
             if bin_has_match(opts, &path, &rel, depth - 1) {
                 return true;
             }
-        } else if ft.is_file() || ft.is_symlink() {
-            if strict_bin_match(&name, Some(&path)) {
-                return true;
-            }
+        } else if (ft.is_file() || ft.is_symlink())
+            && project::file_in_scope(opts.bin_scope.as_ref(), &rel)
+            && strict_bin_match(&name, Some(&path))
+        {
+            return true;
         }
     }
     false
@@ -1612,6 +1634,7 @@ mod tests {
             index_vars_file: None,
             index_shell: indexvars::Shell::Bash,
             bin_flag: false,
+            bin_scope: None,
             summary: false,
         };
         let colors = Colors {

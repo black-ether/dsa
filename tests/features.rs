@@ -277,12 +277,16 @@ fn bin_flag_bypasses_compact_isolate_and_auto_filter() {
     let work = TempDir::new("bin-combo");
     let root = &work.0;
     fs::create_dir_all(root.join("src")).unwrap();
-    fs::create_dir_all(root.join("target/debug/build/pkg/out")).unwrap();
+    fs::create_dir_all(root.join("target/release/build/pkg/out")).unwrap();
+    fs::create_dir_all(root.join("target/debug")).unwrap();
+    fs::create_dir_all(root.join("tests/fixtures")).unwrap();
     fs::create_dir_all(root.join("scripts/__pycache__")).unwrap();
     fs::write(root.join("src/main.rs"), b"fn main() {\n}\n").unwrap();
+    fs::write(root.join("target/release/app.exe"), b"MZ\x90\x00\x01\x02").unwrap();
     fs::write(root.join("target/debug/app.exe"), b"MZ\x90\x00\x01\x02").unwrap();
+    fs::write(root.join("tests/fixtures/noise.exe"), b"MZ\x90\x00\x01\x02").unwrap();
     fs::write(
-        root.join("target/debug/build/pkg/out/libx.rlib"),
+        root.join("target/release/build/pkg/out/libx.rlib"),
         b"!<arch>\n",
     )
     .unwrap();
@@ -304,7 +308,7 @@ fn bin_flag_bypasses_compact_isolate_and_auto_filter() {
     assert!(text.contains("app.exe"), "bypassed binary missing:\n{}", text);
     assert!(text.contains("6 B"), "bypassed binary size missing:\n{}", text);
     assert!(!text.contains("0L"), "binary line suffix must not be shown:\n{}", text);
-    for forbidden in ["libx", "rlib", ".pyc", "__pycache__"] {
+    for forbidden in ["libx", "rlib", ".pyc", "__pycache__", "debug/app.exe", "noise.exe"] {
         assert!(
             !text.contains(forbidden),
             "build cache {:?} leaked into combo:\n{}",
@@ -318,6 +322,63 @@ fn bin_flag_bypasses_compact_isolate_and_auto_filter() {
     let tree = String::from_utf8(stdout).unwrap();
     assert!(tree.contains("app.exe"), "tree binary bypass missing:\n{}", tree);
     assert!(tree.contains("main.rs"), "tree source missing:\n{}", tree);
+    assert!(!tree.contains("debug"), "Rust -bin leaked target/debug:\n{}", tree);
+    assert!(!tree.contains("noise.exe"), "Rust -bin leaked fixture binary:\n{}", tree);
+}
+
+#[test]
+fn bin_uses_dominant_language_layout() {
+    let work = TempDir::new("bin-project");
+    let root = &work.0;
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("target/release")).unwrap();
+    fs::create_dir_all(root.join("target/debug")).unwrap();
+    fs::create_dir_all(root.join("tests/fixtures")).unwrap();
+    fs::write(
+        root.join("src/main.rs"),
+        b"fn main() {\n    println!(\"hi\");\n}\n",
+    )
+    .unwrap();
+    fs::write(root.join("target/release/app.exe"), b"MZ\x90\x00\x01\x02").unwrap();
+    fs::write(root.join("target/debug/app.exe"), b"MZ\x90\x00\x01\x02").unwrap();
+    fs::write(root.join("tests/fixtures/noise.exe"), b"MZ\x90\x00\x01\x02").unwrap();
+
+    let (code, stdout, stderr) = run_in(root, &["-bin"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("release/"), "release branch missing:\n{}", text);
+    assert!(text.contains("app.exe"), "release binary missing:\n{}", text);
+    assert!(!text.contains("debug"), "debug branch leaked:\n{}", text);
+    assert!(!text.contains("noise.exe"), "fixture binary leaked:\n{}", text);
+
+    let (code, stdout, _) = run_in(root, &["-c", "-bin"]);
+    assert_eq!(code, 0);
+    let compact = String::from_utf8(stdout).unwrap();
+    assert!(compact.contains("target/release/app.exe"), "compact release missing:\n{}", compact);
+    assert!(!compact.contains("debug/app.exe"), "compact debug leaked:\n{}", compact);
+    assert!(!compact.contains("noise.exe"), "compact fixture leaked:\n{}", compact);
+
+    // Go dominant over Rust: only Go convention paths are searched.
+    let go_work = TempDir::new("bin-go");
+    let go_root = &go_work.0;
+    fs::create_dir_all(go_root.join("src")).unwrap();
+    fs::create_dir_all(go_root.join("bin")).unwrap();
+    fs::create_dir_all(go_root.join("target/release")).unwrap();
+    fs::write(go_root.join("src/main.rs"), b"fn main() {}\n").unwrap();
+    fs::write(
+        go_root.join("src/main.go"),
+        b"package main\nfunc main() {\n    println(\"hi\")\n    println(\"there\")\n}\n",
+    )
+    .unwrap();
+    fs::write(go_root.join("bin/tool.exe"), b"MZ\x90\x00").unwrap();
+    fs::write(go_root.join("target/release/rustapp.exe"), b"MZ\x90\x00").unwrap();
+    let (code, stdout, _) = run_in(go_root, &["-bin"]);
+    assert_eq!(code, 0);
+    let go_text = String::from_utf8(stdout).unwrap();
+    assert!(go_text.contains("bin/"), "Go bin branch missing:\n{}", go_text);
+    assert!(go_text.contains("tool.exe"), "Go binary missing:\n{}", go_text);
+    assert!(!go_text.contains("rustapp.exe"), "Rust path leaked in Go project:\n{}", go_text);
 }
 
 #[test]
@@ -329,7 +390,7 @@ fn bin_lines_skip_binary_files_in_rows_and_directory_totals() {
     fs::create_dir_all(root.join("other")).unwrap();
     fs::write(root.join("bin/app.exe"), b"MZ\n\n\n").unwrap();
     fs::write(root.join("bin/notes.txt"), b"a\nb\n").unwrap();
-    fs::write(root.join("src/main.rs"), b"1\n2\n3\n4\n").unwrap();
+    fs::write(root.join("src/main.xyz"), b"1\n2\n3\n4\n").unwrap();
     fs::write(root.join("other/readme.txt"), b"x\n").unwrap();
 
     // -d --lines directory totals ignore the binary's newlines (2, not 5).
