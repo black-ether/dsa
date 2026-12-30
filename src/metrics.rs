@@ -6,7 +6,12 @@ use std::path::Path;
 /// follow the target; directory sizes are recursive but do not count the
 /// directory inode itself (portable with the Windows-generated golden).
 pub fn measure(path: &Path, want_bytes: bool, want_lines: bool) -> Option<(u64, u64)> {
-    measure_inner(path, true, want_bytes, want_lines).ok()
+    measure_inner(path, true, want_bytes, want_lines, false).ok()
+}
+
+/// Like `measure`, but excludes binary/build artifacts from line counts.
+pub fn measure_skip_binaries(path: &Path, want_bytes: bool, want_lines: bool) -> Option<(u64, u64)> {
+    measure_inner(path, true, want_bytes, want_lines, true).ok()
 }
 
 fn measure_inner(
@@ -14,6 +19,7 @@ fn measure_inner(
     follow_root: bool,
     want_bytes: bool,
     want_lines: bool,
+    skip_binaries: bool,
 ) -> io::Result<(u64, u64)> {
     let meta = if follow_root {
         fs::metadata(path)?
@@ -28,8 +34,16 @@ fn measure_inner(
         }
         for entry in fs::read_dir(path)? {
             let child = entry?.path();
+            if skip_binaries && crate::filter::is_line_count_skipped(&child) {
+                if want_bytes {
+                    let (child_bytes, _) =
+                        measure_inner(&child, false, true, false, false)?;
+                    bytes += child_bytes;
+                }
+                continue;
+            }
             let (child_bytes, child_lines) =
-                measure_inner(&child, false, want_bytes, want_lines)?;
+                measure_inner(&child, false, want_bytes, want_lines, skip_binaries)?;
             if want_bytes {
                 bytes += child_bytes;
             }
@@ -38,7 +52,9 @@ fn measure_inner(
             }
         }
     } else if want_lines && meta.is_file() {
-        lines = count_lines(path)?;
+        if !(skip_binaries && crate::filter::is_line_count_skipped(path)) {
+            lines = count_lines(path)?;
+        }
     }
     Ok((bytes, lines))
 }
@@ -106,6 +122,26 @@ mod tests {
         let (bytes, lines) = measure(&dir, true, true).unwrap();
         assert_eq!(lines, 6);
         assert_eq!(bytes, 4 + 2 + 6 + 10);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn skip_binaries_excludes_binary_lines_and_build_dirs() {
+        let dir = temp_dir("skipbin");
+        fs::create_dir_all(dir.join("target/debug/build/pkg/out")).unwrap();
+        fs::write(dir.join("src.rs"), b"one\ntwo\n").unwrap();
+        fs::write(dir.join("app.exe"), b"MZ\n\n\n").unwrap();
+        fs::write(dir.join("prop.pdb"), b"a\nb\nc\nd\n").unwrap();
+        fs::write(
+            dir.join("target/debug/build/pkg/out/libx.rlib"),
+            b"!<arch>\n\n\n",
+        )
+        .unwrap();
+        assert_eq!(measure(&dir, false, true).map(|(_, l)| l), Some(12));
+        assert_eq!(
+            measure_skip_binaries(&dir, false, true).map(|(_, l)| l),
+            Some(2)
+        );
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -331,6 +331,36 @@ pub fn bin_path_skipped(rel: &str) -> bool {
     false
 }
 
+/// True when a path is a binary/build artifact that must not contribute to
+/// line counts when `-bin` is active.
+pub fn is_line_count_skipped(path: &Path) -> bool {
+    let path_str = path.to_string_lossy().replace('\\', "/");
+    if bin_path_skipped(&path_str) {
+        return true;
+    }
+    let name = path.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
+    let lower = ascii_lower(&name);
+    let artifact = lower.ends_with(".pdb")
+        || lower.ends_with(".rlib")
+        || lower.ends_with(".rmeta")
+        || lower.ends_with(".o")
+        || lower.ends_with(".obj")
+        || lower.ends_with(".a")
+        || lower.ends_with(".lib")
+        || lower.ends_with(".class")
+        || lower.ends_with(".jar")
+        || lower.ends_with(".war")
+        || lower.ends_with(".pyc")
+        || lower.ends_with(".pyo")
+        || lower.ends_with(".ilk")
+        || lower.ends_with(".exp")
+        || lower.ends_with(".d");
+    if artifact {
+        return true;
+    }
+    strict_bin_match(&name, Some(path))
+}
+
 /// Detect executable/shared binary formats by magic bytes, independent of
 /// the host platform and file extension. Covers ELF, Mach-O (thin and
 /// universal) and PE, plus WebAssembly. Static archives, object files,

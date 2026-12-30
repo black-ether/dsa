@@ -303,7 +303,7 @@ fn bin_flag_bypasses_compact_isolate_and_auto_filter() {
     assert!(text.contains("2L"), "source lines missing:\n{}", text);
     assert!(text.contains("app.exe"), "bypassed binary missing:\n{}", text);
     assert!(text.contains("6 B"), "bypassed binary size missing:\n{}", text);
-    assert!(text.contains("0L"), "binary line suffix missing:\n{}", text);
+    assert!(!text.contains("0L"), "binary line suffix must not be shown:\n{}", text);
     for forbidden in ["libx", "rlib", ".pyc", "__pycache__"] {
         assert!(
             !text.contains(forbidden),
@@ -318,6 +318,60 @@ fn bin_flag_bypasses_compact_isolate_and_auto_filter() {
     let tree = String::from_utf8(stdout).unwrap();
     assert!(tree.contains("app.exe"), "tree binary bypass missing:\n{}", tree);
     assert!(tree.contains("main.rs"), "tree source missing:\n{}", tree);
+}
+
+#[test]
+fn bin_lines_skip_binary_files_in_rows_and_directory_totals() {
+    let work = TempDir::new("bin-lines");
+    let root = &work.0;
+    fs::create_dir_all(root.join("bin")).unwrap();
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("other")).unwrap();
+    fs::write(root.join("bin/app.exe"), b"MZ\n\n\n").unwrap();
+    fs::write(root.join("bin/notes.txt"), b"a\nb\n").unwrap();
+    fs::write(root.join("src/main.rs"), b"1\n2\n3\n4\n").unwrap();
+    fs::write(root.join("other/readme.txt"), b"x\n").unwrap();
+
+    // -d --lines directory totals ignore the binary's newlines (2, not 5).
+    let (code, stdout, stderr) = run_in(root, &["-bin", "-d", "--lines"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("bin") && text.contains("L2"), "dir total:\n{}", text);
+    assert!(!text.contains("L5"), "binary newlines counted in dir total:\n{}", text);
+    assert!(!text.contains("other"), "folder without binaries shown:\n{}", text);
+
+    let (code, stdout, _) = run_in(root, &["-bin", "-c", "-d", "--lines"]);
+    assert_eq!(code, 0);
+    let compact = String::from_utf8(stdout).unwrap();
+    assert!(compact.contains("bin/ 2L"), "compact dir total:\n{}", compact);
+    assert!(!compact.contains("5L"), "compact included binary lines:\n{}", compact);
+
+    // Binary rows have size but no line count when -bin is active.
+    let (code, stdout, _) = run_in(root, &["-bin", "-is", "*.txt", "--lines"]);
+    assert_eq!(code, 0);
+    let tree = String::from_utf8(stdout).unwrap();
+    let app_line = tree
+        .lines()
+        .find(|l| l.contains("app.exe"))
+        .expect("binary row missing");
+    assert!(app_line.contains("5 B"), "binary row size missing: {}", app_line);
+    assert!(!app_line.contains("L3"), "binary row counted lines: {}", app_line);
+    assert!(!app_line.contains("L\n"), "binary row counted lines: {}", app_line);
+    let notes_line = tree
+        .lines()
+        .find(|l| l.contains("notes.txt"))
+        .expect("text row missing");
+    assert!(notes_line.contains("L2"), "text row lines missing: {}", notes_line);
+
+    let (code, stdout, _) = run_in(root, &["-j", "-bin", "-is", "*.txt", "--lines"]);
+    assert_eq!(code, 0);
+    let json = String::from_utf8(stdout).unwrap();
+    let app_obj = json
+        .split('}')
+        .find(|s| s.contains("app.exe"))
+        .expect("binary json object missing");
+    assert!(!app_obj.contains("\"Lines\""), "binary JSON counted lines: {}", app_obj);
 }
 
 #[test]

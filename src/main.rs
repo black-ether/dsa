@@ -57,8 +57,9 @@ Listing options
                  build/deps, __pycache__/.pyc/rlib/pdb, node_modules).
                  Detects executable/shared binary extensions plus ELF,
                  Mach-O, PE and wasm magic bytes on every platform;
-                 searches all depths unless -l caps it. Add -s for
-                 folder sizes.
+                 searches all depths unless -l caps it. With --lines,
+                 binary files are excluded from line counts (only their
+                 size is shown). Add -s for folder sizes.
   -sum, --sum, --summary
                  Print a repository line summary: production code,
                  tests, docs and comments with percentages of total
@@ -904,7 +905,10 @@ impl<'a> Renderer<'a> {
                 metrics_label.push(' ');
                 metrics_label.push_str(&metrics::format_size(bytes));
             }
-            if self.opts.show_lines && (!entry.is_dir || self.opts.directories_only) {
+            if self.opts.show_lines
+                && (!entry.is_dir || self.opts.directories_only)
+                && !(self.opts.bin_flag && entry.is_binary)
+            {
                 match measurement.map(|(_, l)| l) {
                     Some(n) => metrics_label.push_str(&format!(" L{}", n)),
                     None => metrics_label.push_str(" L?"),
@@ -1008,7 +1012,10 @@ impl<'a> Renderer<'a> {
                     None => out.write_all(b",\"Length\":null")?,
                 }
             }
-            if self.opts.show_lines && (!entry.is_dir || self.opts.directories_only) {
+            if self.opts.show_lines
+                && (!entry.is_dir || self.opts.directories_only)
+                && !(self.opts.bin_flag && entry.is_binary)
+            {
                 match measurement.map(|(_, l)| l) {
                     Some(n) => write!(out, ",\"Lines\":{}", n)?,
                     None => out.write_all(b",\"Lines\":null")?,
@@ -1045,13 +1052,17 @@ fn build_level(
         let want_lines = opts.show_lines;
         for (idx, entry) in entries.iter().enumerate() {
             let entry_want_bytes = want_bytes || (opts.bin_flag && entry.is_binary);
-            let entry_want_lines =
-                want_lines && (!entry.is_dir || opts.directories_only);
+            let entry_want_lines = want_lines
+                && (!entry.is_dir || opts.directories_only)
+                && !(opts.bin_flag && entry.is_binary);
             if !entry_want_bytes && !entry_want_lines {
                 continue;
             }
-            measurements[idx] =
-                metrics::measure(&entry.path, entry_want_bytes, entry_want_lines);
+            measurements[idx] = if opts.bin_flag {
+                metrics::measure_skip_binaries(&entry.path, entry_want_bytes, entry_want_lines)
+            } else {
+                metrics::measure(&entry.path, entry_want_bytes, entry_want_lines)
+            };
         }
     }
     let mut order: Vec<usize> = (0..n).collect();

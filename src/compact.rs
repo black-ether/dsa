@@ -155,9 +155,12 @@ pub fn render(
         for idx in 1..nodes.len() {
             if !nodes[idx].is_file {
                 let full = target.join(&nodes[idx].path);
-                nodes[idx].lines = metrics::measure(&full, false, true)
-                    .map(|(_, l)| l)
-                    .unwrap_or(0);
+                let measured = if opts.bin_flag {
+                    metrics::measure_skip_binaries(&full, false, true)
+                } else {
+                    metrics::measure(&full, false, true)
+                };
+                nodes[idx].lines = measured.map(|(_, l)| l).unwrap_or(0);
             }
         }
     }
@@ -578,6 +581,9 @@ fn measure_paths(
     if opts.show_lines {
         for (i, rel) in rel_paths.iter().enumerate() {
             let full = target.join(rel);
+            if opts.bin_flag && crate::filter::is_line_count_skipped(&full) {
+                continue;
+            }
             let cap_size = fs::symlink_metadata(&full).map(|m| m.len()).unwrap_or(0);
             if cap_size > 2 * 1024 * 1024 {
                 continue;
@@ -809,7 +815,7 @@ impl<'a> CompactRenderer<'a> {
                 let binary = self.nodes[file_id].is_binary;
                 let mut suffix = String::new();
                 let mut suffix_color = self.colors.gray;
-                if self.opts.show_lines {
+                if self.opts.show_lines && !(self.opts.bin_flag && binary) {
                     let lines = self.nodes[file_id].lines;
                     suffix = format!(" {}L", lines);
                     if lines > 3000 {
@@ -1089,7 +1095,7 @@ impl<'a> CompactRenderer<'a> {
             let size_suffix = self.size_suffix(id);
             let mut suffix = String::new();
             let mut suffix_color = self.colors.gray;
-            if self.opts.show_lines {
+            if self.opts.show_lines && !(self.opts.bin_flag && binary) {
                 let lines = self.nodes[id].lines;
                 suffix = format!(" {}L", lines);
                 if lines > 3000 {
@@ -1710,10 +1716,11 @@ mod tests {
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("\x1b[1;33mapp.exe\x1b[0m"), "binary color: {}", text);
         assert!(
-            text.contains("\x1b[1;33m 0L 4 B\x1b[0m"),
+            text.contains("\x1b[1;33m 4 B\x1b[0m"),
             "binary size suffix color: {}",
             text
         );
+        assert!(!text.contains("0L"), "binary line count must not be shown: {}", text);
         assert!(text.contains("\x1b[32mmain.rs\x1b[0m"), "non-binary stays file color: {}", text);
         assert!(!text.contains("\x1b[1;33mmain.rs"), "non-binary colored binary: {}", text);
 

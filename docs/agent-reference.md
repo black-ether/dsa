@@ -68,7 +68,9 @@ Notes:
   and generic `build/<bin>` dirs are shown; if nothing has been built,
   nothing is listed. It searches all depths unless `--depth` caps it;
   `-d` shows only the folders containing binaries; add `--sizes` for
-  recursive folder sizes too.
+  recursive folder sizes too. With `--lines`, binary files (and build
+  cache artifacts) are excluded from line counts; binary rows show only
+  their size.
 - `-sum` / `--summary` prints line totals for production code, tests,
   docs and comments with percentages of total counted lines (tokei-
   supported files; docs paths/extensions count as docs, test paths and
