@@ -37,6 +37,18 @@ MSYS=winsymlinks:nativestrict ln -s target.txt "$dest/symlinks/link.txt"
 MSYS=winsymlinks:nativestrict ln -s dir "$dest/symlinks/linkdir"
 MSYS=winsymlinks:nativestrict ln -s missing.txt "$dest/symlinks/broken"
 
+# Ignored fixture files: matched by the fixtures' own .gitignore,
+# so git cannot carry them; create them here or a fresh clone
+# cannot reproduce the golden output.
+mkdir -p "$dest/gitrepo/ignored" "$dest/gitbin/ignored" "$dest/gitbin/target/debug"
+printf 'cache\n' > "$dest/gitrepo/ignored/cache.dat"
+printf 'tmp\n' > "$dest/gitrepo/skip.tmp"
+printf 'tmp\n' > "$dest/gitbin/skip.tmp"
+printf 'cache\n' > "$dest/gitbin/ignored/cache.dat"
+python3 -c "import sys; sys.stdout.write('x'*1536)" > "$dest/gitbin/target/debug/app.exe"
+printf 'dlldlld\n' > "$dest/gitbin/target/debug/lib.dll"
+python3 -c "import sys; sys.stdout.write('x'*1535+'\n')" > "$dest/gitbin/target/debug/tool"
+
 # Small git repository with tracked, untracked and ignored files.
 git_dir=$dest/gitrepo
 git -C "$git_dir" init -q
