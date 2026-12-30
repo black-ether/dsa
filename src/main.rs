@@ -4,6 +4,7 @@ mod filter;
 mod glob;
 mod indexvars;
 mod metrics;
+mod summary;
 mod update;
 mod util;
 
@@ -16,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use colors::Colors;
-use filter::{isolate_match, IsolatePattern, MatchIndex, MatchSpec};
+use filter::{has_bin_pattern, isolate_match, IsolatePattern, MatchIndex, MatchSpec};
 use glob::GlobMatcher;
 use regex::{Regex, RegexBuilder};
 use util::{ascii_lower, bash_quote, display_name, env_path, fold_cmp, join_posix, json_string, posix_display};
@@ -47,6 +48,18 @@ Listing options
   --lines        Show file newline counts as L<number>, like wc -l.
                  With -d, directories show the recursive total of their
                  contained files.
+  -bin, --bin    Show only binary files and the folders that contain
+                 them, with their sizes. Detects conventional binary
+                 extensions plus ELF, Mach-O, PE, wasm, class and ar
+                 magic bytes on every platform; searches all depths
+                 unless -l caps it.
+  -sum, --sum, --summary
+                 Print a repository line summary: production code,
+                 tests, docs and comments with percentages of total
+                 lines. Uses tokei language/comment counts; docs files
+                 count as docs, test files as tests, and blank lines in
+                 code files stay with production/tests; total is the sum
+                 of the four categories.
   -sp, --sort KEYS
                  Apply comma-separated sort keys at each level. Name
                  ascending is the default and breaks ties.
@@ -188,6 +201,8 @@ struct Options {
     out_file: Option<String>,
     index_vars_file: Option<String>,
     index_shell: indexvars::Shell,
+    bin_flag: bool,
+    summary: bool,
 }
 
 struct Entry {
@@ -271,6 +286,9 @@ fn run() -> i32 {
     let match_depth_max = opts.match_specs.iter().map(|s| s.depth).max().unwrap_or(0);
     if !opts.depth_given && match_depth_max > opts.depth {
         opts.depth = match_depth_max;
+    }
+    if opts.bin_flag && !opts.depth_given && !opts.compact {
+        opts.depth = u32::MAX;
     }
     if opts.compact {
         if opts.show_json {
@@ -367,6 +385,10 @@ fn render_listing(
     matches: &MatchIndex,
     out: &mut dyn Write,
 ) -> io::Result<(u64, Vec<String>)> {
+    if opts.summary {
+        summary::render(opts, canonical, out)?;
+        return Ok((0, Vec::new()));
+    }
     if opts.compact {
         let root = root_name_of(canonical);
         let result = compact::render(opts, colors, canonical, &root, matches, out)?;
@@ -436,6 +458,8 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
         out_file: None,
         index_vars_file: None,
         index_shell: indexvars::Shell::Bash,
+        bin_flag: false,
+        summary: false,
     };
     let mut have_target = false;
     let mut literal = false;
@@ -513,6 +537,20 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
                 }
                 "--lines" => {
                     opts.show_lines = true;
+                    i += 1;
+                    continue;
+                }
+                "-bin" | "--bin" | "--binaries" => {
+                    opts.bin_flag = true;
+                    opts.show_size = true;
+                    if !has_bin_pattern(&opts.isolate_patterns) {
+                        opts.isolate_patterns.push(IsolatePattern::BinaryFile);
+                    }
+                    i += 1;
+                    continue;
+                }
+                "-sum" | "--sum" | "--summary" => {
+                    opts.summary = true;
                     i += 1;
                     continue;
                 }
@@ -1322,6 +1360,8 @@ mod tests {
             out_file: None,
             index_vars_file: None,
             index_shell: indexvars::Shell::Bash,
+            bin_flag: false,
+            summary: false,
         };
         let colors = Colors {
             file: "\x1b[31m".to_string(),

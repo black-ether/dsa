@@ -216,6 +216,8 @@ fn long_flag_aliases_match_short_twins() {
         (vec!["-is", "*.md"], vec!["--isolate", "*.md"]),
         (vec!["-mf", "alpha.txt", "0", "1"], vec!["--match-file", "alpha.txt", "0", "1"]),
         (vec!["-mfd", "nested"], vec!["--match-folder", "nested"]),
+        (vec!["-bin"], vec!["--bin"]),
+        (vec!["-sum"], vec!["--summary"]),
         (vec!["-h"], vec!["--help"]),
         (vec!["-l", "x"], vec!["--depth", "x"]),
         (vec!["-sp", "bogus"], vec!["--sort", "bogus"]),

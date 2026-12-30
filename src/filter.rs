@@ -1,6 +1,5 @@
 use std::collections::HashSet;
-use std::fs;
-#[cfg(windows)]
+use std::fs::{self, File};
 use std::io::Read;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -10,6 +9,7 @@ use crate::util::ascii_lower;
 
 pub enum IsolatePattern {
     Bin,
+    BinaryFile,
     Glob(GlobMatcher),
 }
 
@@ -216,7 +216,7 @@ pub fn isolate_add(patterns: &mut Vec<IsolatePattern>, raw: &str) -> bool {
 pub fn has_bin_pattern(patterns: &[IsolatePattern]) -> bool {
     patterns
         .iter()
-        .any(|p| matches!(p, IsolatePattern::Bin))
+        .any(|p| matches!(p, IsolatePattern::Bin | IsolatePattern::BinaryFile))
 }
 
 pub fn isolate_match(patterns: &[IsolatePattern], name: &str, path: Option<&Path>) -> bool {
@@ -224,6 +224,11 @@ pub fn isolate_match(patterns: &[IsolatePattern], name: &str, path: Option<&Path
         match pattern {
             IsolatePattern::Bin => {
                 if bin_name_matches(name, path) {
+                    return true;
+                }
+            }
+            IsolatePattern::BinaryFile => {
+                if strict_bin_match(name, path) {
                     return true;
                 }
             }
@@ -241,23 +246,89 @@ pub fn bin_match(name: &str, path: Option<&Path>) -> bool {
     bin_name_matches(name, path)
 }
 
-fn bin_name_matches(name: &str, path: Option<&Path>) -> bool {
+fn binary_extension(name: &str) -> bool {
     let lower = ascii_lower(name);
-    if lower.ends_with(".exe")
+    lower.ends_with(".exe")
         || lower.ends_with(".dll")
         || lower.ends_with(".so")
         || lower.ends_with(".dylib")
         || lower.ends_with(".bin")
-    {
+        || lower.ends_with(".o")
+        || lower.ends_with(".obj")
+        || lower.ends_with(".a")
+        || lower.ends_with(".lib")
+        || lower.ends_with(".class")
+        || lower.ends_with(".jar")
+        || lower.ends_with(".war")
+        || lower.ends_with(".wasm")
+        || lower.ends_with(".node")
+        || lower.ends_with(".pyd")
+        || lower.ends_with(".pyc")
+        || lower.ends_with(".pdb")
+}
+
+/// Strict binary detection for `-bin`: conventional binary extensions or
+/// binary magic bytes, without treating executable scripts as binaries.
+fn strict_bin_match(name: &str, path: Option<&Path>) -> bool {
+    if binary_extension(name) {
         return true;
     }
-    if lower.contains('.') {
-        return false;
-    }
     match path {
-        Some(p) if !p.as_os_str().is_empty() => is_executable_file(p),
+        Some(p) if !p.as_os_str().is_empty() => has_binary_magic(p),
         _ => false,
     }
+}
+
+fn bin_name_matches(name: &str, path: Option<&Path>) -> bool {
+    let lower = ascii_lower(name);
+    if binary_extension(name) {
+        return true;
+    }
+    if let Some(p) = path {
+        if !p.as_os_str().is_empty() {
+            if has_binary_magic(p) {
+                return true;
+            }
+            if !lower.contains('.') && is_executable_file(p) {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Detect executable/object binary formats by magic bytes, independent of
+/// the host platform and file extension. Covers ELF, Mach-O (thin and
+/// universal), PE/COFF, WebAssembly, Java class and ar archives.
+pub fn has_binary_magic(path: &Path) -> bool {
+    let mut f = match File::open(path) {
+        Ok(f) => f,
+        Err(_) => return false,
+    };
+    let mut head = [0u8; 8];
+    let n = match f.read(&mut head) {
+        Ok(n) => n,
+        Err(_) => return false,
+    };
+    let h = &head[..n];
+    if n >= 4 {
+        let m4: [u8; 4] = [head[0], head[1], head[2], head[3]];
+        if m4 == *b"\x7fELF"
+            || m4 == *b"\0asm"
+            || m4 == [0xfe, 0xed, 0xfa, 0xce]
+            || m4 == [0xce, 0xfa, 0xed, 0xfe]
+            || m4 == [0xfe, 0xed, 0xfa, 0xcf]
+            || m4 == [0xcf, 0xfa, 0xed, 0xfe]
+            || m4 == [0xca, 0xfe, 0xba, 0xbe]
+            || m4 == [0xbe, 0xba, 0xfe, 0xca]
+        {
+            return true;
+        }
+    }
+    if n >= 2 && &head[..2] == b"MZ" {
+        return true;
+    }
+    n >= 8 && h == b"!<arch>\n"
 }
 
 #[cfg(not(windows))]
@@ -291,4 +362,52 @@ fn is_executable_file(path: &Path) -> bool {
         Err(_) => return false,
     };
     n == 2 && (&head == b"#!" || &head == b"MZ")
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dsa-filter-{}-{}-{}",
+            tag,
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn binary_magic_detection_is_cross_platform() {
+        let dir = temp_dir("magic");
+        let cases: &[(&str, &[u8])] = &[
+            ("elf.out", b"\x7fELF\x02\x01\x01\x00"),
+            ("macho.dat", &[0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]),
+            ("macho32.bin2", &[0xfe, 0xed, 0xfa, 0xce, 0, 0, 0, 0]),
+            ("fat.mac", &[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0]),
+            ("pe.dll2", b"MZ\x90\x00\x03\x00\x00\x00"),
+            ("mod.wasm2", b"\0asm\x01\x00\x00\x00"),
+            ("lib.a2", b"!<arch>\n"),
+            ("class.xyz", &[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52]),
+        ];
+        for (name, bytes) in cases {
+            let p = dir.join(name);
+            fs::write(&p, bytes).unwrap();
+            assert!(bin_match(name, Some(&p)), "should detect {} as binary", name);
+        }
+        let txt = dir.join("notes.xyz");
+        fs::write(&txt, b"just some text\n").unwrap();
+        assert!(!bin_match("notes.xyz", Some(&txt)));
+        let ext = dir.join("anything.o");
+        fs::write(&ext, b"whatever").unwrap();
+        assert!(bin_match("anything.o", Some(&ext)));
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

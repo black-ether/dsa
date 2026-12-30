@@ -40,6 +40,8 @@ dsa --exclude-file '\.log$' --exclude-dir 'node_modules' --exclude-dir-regex '^c
 dsa --sort df,nd                    # -sp
 dsa --json --index --folder-counts --depth 2
 dsa --all --dirs-only --sizes --lines
+dsa -bin                           # binaries with sizes and containing folders
+dsa --summary                      # production/tests/docs/comments percentages
 ```
 
 Notes:
@@ -52,6 +54,19 @@ Notes:
   directories shows the recursive total newline count of all regular
   files they contain (hidden files inside the directory count; symlinks
   inside directories are not followed).
+- `-bin` / `--bin` lists only binary files and the folders that contain
+  them, with sizes. Binaries are detected by common extensions and by
+  magic bytes (ELF, Mach-O, PE, WebAssembly, class, ar) across Linux,
+  macOS and Windows, so it works for any repo. It searches the whole
+  tree unless `--depth` caps it; `-d` hides the files and shows only
+  the folders that contain binaries.
+- `-sum` / `--summary` prints line totals for production code, tests,
+  docs and comments with percentages of total counted lines (tokei-
+  supported files; docs paths/extensions count as docs, test paths and
+  names as tests, comment lines in code as comments, and remaining
+  non-comment lines including blanks as production/tests). It respects
+  tokei's `.gitignore`/hidden defaults unless `--all` is given; `.git`
+  is always skipped.
 - `--auto-filter` applies only with `--compact`; an explicit `--isolate`
   replaces the auto-filter extension selection.
 - `--isolate bin` selects binaries (`exe`/`dll`/`so`/`dylib`/`bin` plus

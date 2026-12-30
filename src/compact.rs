@@ -1482,6 +1482,8 @@ mod tests {
             out_file: None,
             index_vars_file: None,
             index_shell: crate::indexvars::Shell::Bash,
+            bin_flag: false,
+            summary: false,
         }
     }
 

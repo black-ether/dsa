@@ -72,6 +72,8 @@ fn version_and_help_cover_s3_surface() {
         "help still rejects compact -s"
     );
     assert!(help.contains("With -d, directories show the recursive total"), "help -d --lines text missing");
+    assert!(help.contains("-bin, --bin"), "help -bin missing");
+    assert!(help.contains("-sum, --sum, --summary"), "help -sum missing");
     assert!(help.contains("--compact"), "long alias missing");
     assert!(help.contains("--sizes"), "long alias missing");
 }
@@ -161,6 +163,105 @@ fn dir_lines_totals_with_dirs_only() {
     let text = String::from_utf8(stdout).unwrap();
     assert!(text.contains("root.txt L2"), "normal lines: {}", text);
     assert!(!text.contains("alpha L4"), "normal lines should not show dir lines: {}", text);
+}
+
+#[test]
+fn bin_flag_shows_cross_platform_binaries_and_folders() {
+    let work = TempDir::new("bin");
+    let root = &work.0;
+    fs::create_dir_all(root.join("bin")).unwrap();
+    fs::create_dir_all(root.join("deep/nested")).unwrap();
+    fs::create_dir_all(root.join("lib")).unwrap();
+    fs::create_dir_all(root.join("scripts")).unwrap();
+    fs::write(root.join("bin/tool"), b"\x7fELF\x02\x01\x01\x00rest").unwrap();
+    fs::write(
+        root.join("deep/nested/macapp"),
+        [0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0],
+    )
+    .unwrap();
+    fs::write(root.join("lib/winlib.dat"), b"MZ\x90\x00").unwrap();
+    fs::write(root.join("lib/wasm.mod"), b"\0asm\x01\x00\x00\x00").unwrap();
+    fs::write(root.join("scripts/readme.txt"), b"just text\n").unwrap();
+    fs::write(root.join("scripts/script"), b"#!/bin/sh\necho hi\n").unwrap();
+
+    let (code, stdout, stderr) = run_in(root, &["-bin"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    for expected in [
+        "bin/ 12 B",
+        "tool 12 B",
+        "deep/ 8 B",
+        "nested/ 8 B",
+        "macapp 8 B",
+        "lib/ 12 B",
+        "winlib.dat 4 B",
+        "wasm.mod 8 B",
+    ] {
+        assert!(text.contains(expected), "missing {:?} in -bin output:\n{}", expected, text);
+    }
+    assert!(!text.contains("readme.txt"), "text file included in -bin: {}", text);
+    assert!(!text.contains("script"), "script without binary magic included in -bin: {}", text);
+
+    let (code, stdout, _) = run_in(root, &["-c", "-bin"]);
+    assert_eq!(code, 0);
+    let compact = String::from_utf8(stdout).unwrap();
+    assert!(compact.contains("bin/tool 12 B"), "compact: {}", compact);
+    assert!(compact.contains("deep/nested/macapp 8 B"), "compact: {}", compact);
+
+    let (code, stdout, _) = run_in(root, &["-bin", "-l", "1"]);
+    assert_eq!(code, 0);
+    let limited = String::from_utf8(stdout).unwrap();
+    assert!(!limited.contains("macapp"), "-l 1 should cap depth: {}", limited);
+}
+
+#[test]
+fn summary_flag_reports_categories_and_percentages() {
+    let work = TempDir::new("sum");
+    let root = &work.0;
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("tests")).unwrap();
+    fs::write(
+        root.join("src/main.rs"),
+        b"// comment\nfn main() {\n    println!(\"hi\");\n}\n\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("tests/test_main.rs"),
+        b"// test comment\n#[test]\nfn t() {\n    assert!(true);\n}\n\n",
+    )
+    .unwrap();
+    fs::write(root.join("README.md"), b"# Title\n\nSome docs\n").unwrap();
+    fs::write(root.join("notes.txt"), b"hello\n").unwrap();
+
+    let (code, stdout, stderr) = run_in(root, &["-sum"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout.clone()).unwrap();
+    assert!(text.contains("Summary:"), "missing summary header:\n{}", text);
+    assert!(text.contains("production"), "missing production:\n{}", text);
+    assert!(text.contains("tests"), "missing tests:\n{}", text);
+    assert!(text.contains("docs"), "missing docs:\n{}", text);
+    assert!(text.contains("comments"), "missing comments:\n{}", text);
+    // production=4, tests=5, docs=4 (README 3 + notes 1), comments=2, total=15
+    assert!(text.contains("4 lines ( 26.7%)"), "production/docs count:\n{}", text);
+    assert!(text.contains("5 lines ( 33.3%)"), "tests count:\n{}", text);
+    assert!(text.contains("2 lines ( 13.3%)"), "comments count:\n{}", text);
+    assert!(text.contains("15 lines"), "total count:\n{}", text);
+    let (code2, stdout2, _) = run_in(root, &["--summary"]);
+    assert_eq!(code2, 0);
+    assert_eq!(stdout, stdout2);
+
+    // -sum with --out writes the summary and a receipt.
+    let out_file = root.join("summary.txt");
+    let (code3, receipt, stderr3) = run_in(
+        root,
+        &["--out", out_file.to_str().unwrap(), "-sum"],
+    );
+    assert_eq!(code3, 0);
+    assert!(stderr3.is_empty());
+    assert_eq!(fs::read_to_string(&out_file).unwrap(), text);
+    assert!(String::from_utf8(receipt).unwrap().contains("0 entries"));
 }
 
 #[test]
