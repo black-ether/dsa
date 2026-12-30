@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use colors::Colors;
-use filter::{bin_path_skipped, has_bin_pattern, isolate_match, IsolatePattern, MatchIndex, MatchSpec};
+use filter::{bin_path_skipped, isolate_match, strict_bin_match, IsolatePattern, MatchIndex, MatchSpec};
 use glob::GlobMatcher;
 use regex::{Regex, RegexBuilder};
 use util::{ascii_lower, bash_quote, display_name, env_path, fold_cmp, join_posix, json_string, posix_display};
@@ -48,13 +48,17 @@ Listing options
   --lines        Show file newline counts as L<number>, like wc -l.
                  With -d, directories show the recursive total of their
                  contained files.
-  -bin, --bin    Show only built binary files and the folders that
-                 contain them, with sizes on the binary files. Skips
-                 build-cache intermediates (Cargo target build/deps,
-                 __pycache__/.pyc/rlib/pdb, node_modules). Detects
-                 executable/shared binary extensions plus ELF, Mach-O,
-                 PE and wasm magic bytes on every platform; searches all
-                 depths unless -l caps it. Add -s for folder sizes.
+  -bin, --bin    Show built binary files and the folders that contain
+                 them, with sizes on the binary files. Combined with
+                 filters (-is, -af, -mf/-mfd, exclusions), binaries
+                 bypass the filters and are added to the filtered view.
+                 Binary rows are bold yellow when colour is enabled.
+                 Skips build-cache intermediates (Cargo target
+                 build/deps, __pycache__/.pyc/rlib/pdb, node_modules).
+                 Detects executable/shared binary extensions plus ELF,
+                 Mach-O, PE and wasm magic bytes on every platform;
+                 searches all depths unless -l caps it. Add -s for
+                 folder sizes.
   -sum, --sum, --summary
                  Print a repository line summary: production code,
                  tests, docs and comments with percentages of total
@@ -214,6 +218,16 @@ struct Entry {
     is_dir: bool,
     is_file: bool,
     is_symlink: bool,
+    is_binary: bool,
+}
+
+pub(crate) fn bin_other_filters(opts: &Options) -> bool {
+    !opts.isolate_patterns.is_empty()
+        || opts.auto_filter
+        || !opts.match_specs.is_empty()
+        || !opts.excluded_file_regexes.is_empty()
+        || !opts.excluded_dir_globs.is_empty()
+        || !opts.excluded_dir_regexes.is_empty()
 }
 
 #[derive(Clone, Copy, Default)]
@@ -544,9 +558,6 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
                 }
                 "-bin" | "--bin" | "--binaries" => {
                     opts.bin_flag = true;
-                    if !has_bin_pattern(&opts.isolate_patterns) {
-                        opts.isolate_patterns.push(IsolatePattern::BinaryFile);
-                    }
                     i += 1;
                     continue;
                 }
@@ -871,10 +882,12 @@ impl<'a> Renderer<'a> {
             } else {
                 String::new()
             };
-            let entry_color = if entry.is_dir {
-                &self.colors.folder
+            let entry_color: &str = if entry.is_binary {
+                self.colors.bold_yellow
+            } else if entry.is_dir {
+                self.colors.folder.as_str()
             } else {
-                &self.colors.file
+                self.colors.file.as_str()
             };
             let shown_name = display_name(&entry.name);
             let mut suffix = String::new();
@@ -886,7 +899,7 @@ impl<'a> Renderer<'a> {
                 let (file_count, dir_count) = count_children(self.opts, &entry.path);
                 metrics_label.push_str(&format!(" [{}/{} | F/D]", file_count, dir_count));
             }
-            if self.opts.show_size || (self.opts.bin_flag && !entry.is_dir) {
+            if self.opts.show_size || (self.opts.bin_flag && entry.is_binary) {
                 let bytes = measurement.map(|(b, _)| b);
                 metrics_label.push(' ');
                 metrics_label.push_str(&metrics::format_size(bytes));
@@ -908,10 +921,15 @@ impl<'a> Renderer<'a> {
                 self.colors.reset
             )?;
             if !suffix.is_empty() || !metrics_label.is_empty() {
+                let metrics_color = if entry.is_binary {
+                    self.colors.bold_yellow
+                } else {
+                    self.colors.gray
+                };
                 write!(
                     out,
                     "{}{}{}{}",
-                    self.colors.gray,
+                    metrics_color,
                     suffix,
                     metrics_label,
                     self.colors.reset
@@ -1026,7 +1044,7 @@ fn build_level(
         let want_bytes = opts.show_size || opts.sort_size;
         let want_lines = opts.show_lines;
         for (idx, entry) in entries.iter().enumerate() {
-            let entry_want_bytes = want_bytes || (opts.bin_flag && !entry.is_dir);
+            let entry_want_bytes = want_bytes || (opts.bin_flag && entry.is_binary);
             let entry_want_lines =
                 want_lines && (!entry.is_dir || opts.directories_only);
             if !entry_want_bytes && !entry_want_lines {
@@ -1143,48 +1161,65 @@ fn collect_entries(
         if opts.bin_flag && bin_path_skipped(&rel) {
             continue;
         }
+        let bin_only = opts.bin_flag && !bin_other_filters(opts);
+        let is_binary = opts.bin_flag
+            && !is_dir
+            && strict_bin_match(&name, Some(&path));
         if is_dir {
-            let excluded = opts
-                .excluded_dir_globs
-                .iter()
-                .any(|g| g.is_match(&name))
-                || opts
-                    .excluded_dir_regexes
+            if opts.bin_flag && bin_has_match(opts, &path, &rel, remaining_depth) {
+                // Binaries bypass other filters so they always appear.
+            } else if bin_only {
+                continue;
+            } else {
+                let excluded = opts
+                    .excluded_dir_globs
                     .iter()
-                    .any(|r| r.is_match(&name));
-            if excluded {
-                continue;
-            }
-            if !matches.visible(&rel) {
-                continue;
-            }
-            if !opts.isolate_patterns.is_empty()
-                && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
-            {
-                if is_symlink
-                    || !isolate_has_match(opts, matches, &path, &rel, remaining_depth)
-                {
+                    .any(|g| g.is_match(&name))
+                    || opts
+                        .excluded_dir_regexes
+                        .iter()
+                        .any(|r| r.is_match(&name));
+                if excluded {
                     continue;
+                }
+                if !matches.visible(&rel) {
+                    continue;
+                }
+                if !opts.isolate_patterns.is_empty()
+                    && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
+                {
+                    if is_symlink
+                        || !isolate_has_match(opts, matches, &path, &rel, remaining_depth)
+                    {
+                        continue;
+                    }
                 }
             }
         } else {
             if opts.directories_only {
                 continue;
             }
-            let excluded = opts
-                .excluded_file_regexes
-                .iter()
-                .any(|r| r.is_match(&name));
-            if excluded {
+            if is_binary {
+                // Include binary files even when other filters/exclusions
+                // would hide them.
+            } else if bin_only {
                 continue;
-            }
-            if !matches.visible(&rel) {
-                continue;
-            }
-            if !opts.isolate_patterns.is_empty()
-                && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
-            {
-                continue;
+            } else {
+                let excluded = opts
+                    .excluded_file_regexes
+                    .iter()
+                    .any(|r| r.is_match(&name));
+                if excluded {
+                    continue;
+                }
+                if !matches.visible(&rel) {
+                    continue;
+                }
+                if !opts.isolate_patterns.is_empty()
+                    && !isolate_match(&opts.isolate_patterns, &name, Some(&path))
+                {
+                    continue;
+                }
             }
         }
         entries.push(Entry {
@@ -1194,9 +1229,49 @@ fn collect_entries(
             is_dir,
             is_file,
             is_symlink,
+            is_binary,
         });
     }
     entries
+}
+
+fn bin_has_match(opts: &Options, dir: &Path, rel_prefix: &str, depth: u32) -> bool {
+    if depth == 0 {
+        return false;
+    }
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(_) => return false,
+    };
+    for item in rd.flatten() {
+        let path = item.path();
+        let name = item.file_name().to_string_lossy().into_owned();
+        if !opts.show_hidden && name.starts_with('.') {
+            continue;
+        }
+        let rel = if rel_prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{}/{}", rel_prefix, name)
+        };
+        if bin_path_skipped(&rel) {
+            continue;
+        }
+        let ft = match item.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
+        if ft.is_dir() {
+            if bin_has_match(opts, &path, &rel, depth - 1) {
+                return true;
+            }
+        } else if ft.is_file() || ft.is_symlink() {
+            if strict_bin_match(&name, Some(&path)) {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 fn isolate_has_match(
@@ -1379,6 +1454,7 @@ mod tests {
             folder: "\x1b[1;34m".to_string(),
             gray: "\x1b[90m",
             bold_white: "\x1b[1;37m",
+            bold_yellow: "\x1b[1;33m",
             reset: "\x1b[0m",
             enabled: true,
         };
@@ -1399,6 +1475,49 @@ mod tests {
         assert!(text.contains("\x1b[31ma.txt\x1b[0m"));
         assert!(text.contains("\x1b[1;34msub\x1b[0m\x1b[90m/\x1b[0m"));
         assert!(text.contains("[1] "));
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn colored_tree_binary_is_bold_yellow_and_bypasses_filters() {
+        let dir = temp_dir("bin-tree-color");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("target/debug")).unwrap();
+        fs::write(dir.join("src/main.rs"), b"fn main() {}\n").unwrap();
+        fs::write(dir.join("target/debug/app.exe"), b"MZ\x90\x00").unwrap();
+        let args: Vec<std::ffi::OsString> = ["-bin", "-is", "*.rs"]
+            .iter()
+            .map(|s| std::ffi::OsString::from(*s))
+            .collect();
+        let mut opts = parse_args(&args).unwrap();
+        opts.depth = 4;
+        let colors = Colors {
+            file: "\x1b[32m".to_string(),
+            folder: "\x1b[1;32m".to_string(),
+            gray: "\x1b[90m",
+            bold_white: "\x1b[1;37m",
+            bold_yellow: "\x1b[1;33m",
+            reset: "\x1b[0m",
+            enabled: true,
+        };
+        let matches = MatchIndex::empty();
+        let mut renderer = Renderer {
+            opts: &opts,
+            colors: &colors,
+            base: dir.to_string_lossy().replace('\\', "/"),
+            index_count: 0,
+            entries: 0,
+            indexed: Vec::new(),
+            matches: &matches,
+        };
+        let mut out: Vec<u8> = Vec::new();
+        renderer
+            .render_text_tree(&dir, "", "", opts.depth, &mut out)
+            .unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("\x1b[1;33mapp.exe\x1b[0m"), "binary label: {}", text);
+        assert!(text.contains("\x1b[1;33m 4 B\x1b[0m"), "binary size: {}", text);
+        assert!(text.contains("\x1b[32mmain.rs\x1b[0m"), "source label: {}", text);
         let _ = fs::remove_dir_all(&dir);
     }
 

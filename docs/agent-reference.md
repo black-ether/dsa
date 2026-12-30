@@ -54,10 +54,14 @@ Notes:
   directories shows the recursive total newline count of all regular
   files they contain (hidden files inside the directory count; symlinks
   inside directories are not followed).
-- `-bin` / `--bin` lists only built binary files and the folders that
-  contain them, with sizes on the binary files. Binaries are detected
-  by executable/shared-library extensions and by magic bytes (ELF,
-  Mach-O, PE, WebAssembly) across Linux, macOS and Windows. Build-cache
+- `-bin` / `--bin` lists built binary files and the folders that
+  contain them, with sizes on the binary files, in bold yellow when
+  colour is enabled. Alone it shows only binaries; combined with
+  filters (`--isolate`, `--auto-filter`, `--match-file`/`--match-folder`,
+  exclusions) the binaries bypass those filters and are added to the
+  filtered view, with size still shown alongside `--lines`/`--sizes`.
+  Detection uses executable/shared-library extensions and magic bytes
+  (ELF, Mach-O, PE, WebAssembly) on Linux, macOS and Windows. Build-cache
   intermediates are skipped: Cargo `target` `build`/`deps`/`incremental`
   dirs, `__pycache__`/`.pyc`, `.rlib`/`.pdb`, `node_modules`, `.git`.
   Final outputs under `target/debug/<bin>` or `target/release/<bin>`
@@ -84,7 +88,9 @@ Notes:
   Rust `regex` syntax. Folder counts and sizes are measured before
   exclusions.
 - Colours: `~/.config/powerpath-bash/colors.conf` (`file=`, `folder=`),
-  disabled by `NO_COLOR=1`, redirection, JSON or `TERM=dumb`.
+  disabled by `NO_COLOR=1`, redirection, JSON or `TERM=dumb`. On Windows
+  the console's virtual-terminal processing is enabled automatically so
+  ANSI colours also work in legacy console windows.
 
 ## Numbered listings and wrappers
 

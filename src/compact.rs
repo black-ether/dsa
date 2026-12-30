@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::colors::Colors;
-use crate::filter::{bin_match, bin_path_skipped, has_bin_pattern, isolate_match, MatchIndex};
+use crate::filter::{bin_match, bin_path_skipped, has_bin_pattern, isolate_match, strict_bin_match, MatchIndex};
 use crate::metrics;
 use crate::util::{ascii_lower, bash_quote, fold_cmp, has_control, join_posix, posix_display, text_width};
 use crate::Options;
@@ -88,6 +88,7 @@ struct Node {
     children: Vec<usize>,
     size: Option<u64>,
     lines: u64,
+    is_binary: bool,
 }
 
 pub struct CompactResult {
@@ -103,17 +104,45 @@ pub fn render(
     matches: &MatchIndex,
     out: &mut dyn Write,
 ) -> io::Result<CompactResult> {
-    let git_mode = is_git_work_tree(target);
-    let mut rel_paths = if git_mode {
-        git_paths(opts, target)
+    let bin_only = opts.bin_flag && !crate::bin_other_filters(opts);
+    let bin_paths = if opts.bin_flag {
+        collect_bin_paths(opts, target)
     } else {
-        plain_paths(opts, target)
+        Vec::new()
     };
-    rel_paths.sort_by(|a, b| fold_cmp(a, b));
-    rel_paths = filter_paths(opts, target, rel_paths, matches, git_mode);
-    let auto_note = apply_auto_filter(opts, matches, &mut rel_paths);
+    let mut rel_paths;
+    let auto_note;
+    if bin_only {
+        rel_paths = bin_paths;
+        rel_paths.sort_by(|a, b| fold_cmp(a, b));
+        auto_note = None;
+    } else {
+        let git_mode = is_git_work_tree(target);
+        rel_paths = if git_mode {
+            git_paths(opts, target)
+        } else {
+            plain_paths(opts, target)
+        };
+        rel_paths.sort_by(|a, b| fold_cmp(a, b));
+        rel_paths = filter_paths(opts, target, rel_paths, matches, git_mode);
+        auto_note = apply_auto_filter(opts, matches, &mut rel_paths);
+        if opts.bin_flag {
+            rel_paths.extend(bin_paths);
+            rel_paths.sort_by(|a, b| fold_cmp(a, b));
+            rel_paths.dedup();
+        }
+    }
     let (sizes, lines) = measure_paths(opts, target, &rel_paths);
     let mut nodes = build_tree(root_name, &rel_paths, &sizes, &lines);
+    if opts.bin_flag {
+        for idx in 1..nodes.len() {
+            if nodes[idx].is_file {
+                let full = target.join(&nodes[idx].path);
+                nodes[idx].is_binary =
+                    strict_bin_match(&nodes[idx].name, Some(&full));
+            }
+        }
+    }
     if opts.show_size {
         for idx in 1..nodes.len() {
             if !nodes[idx].is_file {
@@ -244,6 +273,45 @@ fn walk_plain(opts: &Options, dir: &Path, prefix: &str, out: &mut Vec<String>) {
             walk_plain(opts, &path, &rel, out);
         } else if ft.is_file() || ft.is_symlink() {
             out.push(rel);
+        }
+    }
+}
+
+fn collect_bin_paths(opts: &Options, target: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    walk_bin(opts, target, "", &mut out);
+    out
+}
+
+fn walk_bin(opts: &Options, dir: &Path, prefix: &str, out: &mut Vec<String>) {
+    let rd = match fs::read_dir(dir) {
+        Ok(rd) => rd,
+        Err(_) => return,
+    };
+    for item in rd.flatten() {
+        let name = item.file_name().to_string_lossy().into_owned();
+        if !opts.show_hidden && name.starts_with('.') {
+            continue;
+        }
+        let rel = if prefix.is_empty() {
+            name.clone()
+        } else {
+            format!("{}/{}", prefix, name)
+        };
+        if bin_path_skipped(&rel) {
+            continue;
+        }
+        let ft = match item.file_type() {
+            Ok(ft) => ft,
+            Err(_) => continue,
+        };
+        let path = item.path();
+        if ft.is_dir() {
+            walk_bin(opts, &path, &rel, out);
+        } else if ft.is_file() || ft.is_symlink() {
+            if strict_bin_match(&name, Some(&path)) {
+                out.push(rel);
+            }
         }
     }
 }
@@ -482,7 +550,7 @@ fn measure_paths(
     let n = rel_paths.len();
     let mut sizes: Vec<Option<u64>> = vec![None; n];
     let mut lines = vec![0u64; n];
-    let bin_isolated = has_bin_pattern(&opts.isolate_patterns);
+    let bin_isolated = has_bin_pattern(&opts.isolate_patterns) || opts.bin_flag;
     if opts.show_size {
         for (i, rel) in rel_paths.iter().enumerate() {
             let full = target.join(rel);
@@ -497,7 +565,12 @@ fn measure_paths(
         for (i, rel) in rel_paths.iter().enumerate() {
             let full = target.join(rel);
             let name = rel.rsplit('/').next().unwrap_or(rel);
-            if isolate_match(&opts.isolate_patterns, name, Some(&full)) {
+            let matched = if opts.bin_flag {
+                strict_bin_match(name, Some(&full))
+            } else {
+                isolate_match(&opts.isolate_patterns, name, Some(&full))
+            };
+            if matched {
                 sizes[i] = Some(fs::symlink_metadata(&full).map(|m| m.len()).unwrap_or(0));
             }
         }
@@ -548,6 +621,7 @@ fn build_tree(
         children: Vec::new(),
         size: None,
         lines: 0,
+        is_binary: false,
     }];
     let mut dir_ids: HashMap<String, usize> = HashMap::new();
     dir_ids.insert(String::new(), 0);
@@ -575,6 +649,7 @@ fn build_tree(
                     children: Vec::new(),
                     size: None,
                     lines: 0,
+                    is_binary: false,
                 });
                 nodes[parent].children.push(id);
                 dir_ids.insert(dir_path.clone(), id);
@@ -591,6 +666,7 @@ fn build_tree(
             children: Vec::new(),
             size: sizes.get(i).copied().unwrap_or(None),
             lines: lines.get(i).copied().unwrap_or(0),
+            is_binary: false,
         });
         nodes[parent].children.push(id);
     }
@@ -653,12 +729,19 @@ impl<'a> CompactRenderer<'a> {
     }
 
     fn bin_suffix(&self, id: usize) -> String {
-        if self.opts.show_size || !has_bin_pattern(&self.opts.isolate_patterns) {
+        if self.opts.show_size {
             return String::new();
         }
         let node = &self.nodes[id];
-        let full = self.target.join(&node.path);
-        if !bin_match(&node.name, Some(&full)) {
+        let matched = if self.opts.bin_flag {
+            node.is_binary
+        } else if has_bin_pattern(&self.opts.isolate_patterns) {
+            let full = self.target.join(&node.path);
+            bin_match(&node.name, Some(&full))
+        } else {
+            false
+        };
+        if !matched {
             return String::new();
         }
         format_bin_size(node.size.unwrap_or(0))
@@ -723,6 +806,7 @@ impl<'a> CompactRenderer<'a> {
                 } else {
                     merged
                 };
+                let binary = self.nodes[file_id].is_binary;
                 let mut suffix = String::new();
                 let mut suffix_color = self.colors.gray;
                 if self.opts.show_lines {
@@ -733,7 +817,20 @@ impl<'a> CompactRenderer<'a> {
                     }
                 }
                 suffix.push_str(&self.bin_suffix(file_id));
+                if binary {
+                    suffix_color = self.colors.bold_yellow;
+                }
                 let size_suffix = self.size_suffix(file_id);
+                let size_color = if binary {
+                    self.colors.bold_yellow
+                } else {
+                    self.colors.gray
+                };
+                let file_color = if binary {
+                    self.colors.bold_yellow
+                } else {
+                    self.colors.file.as_str()
+                };
                 let index_label = self.next_index_label(file_id);
                 write!(
                     out,
@@ -744,7 +841,7 @@ impl<'a> CompactRenderer<'a> {
                     self.colors.folder,
                     merged_shown,
                     self.colors.reset,
-                    self.colors.file,
+                    file_color,
                     label,
                     self.colors.reset
                 )?;
@@ -752,7 +849,7 @@ impl<'a> CompactRenderer<'a> {
                     write!(
                         out,
                         "{}{}{}",
-                        self.colors.gray, size_suffix, self.colors.reset
+                        size_color, size_suffix, self.colors.reset
                     )?;
                 }
                 if !suffix.is_empty() {
@@ -942,17 +1039,22 @@ impl<'a> CompactRenderer<'a> {
         }
         let mut key_of: HashMap<usize, String> = HashMap::new();
         let mut run_members: HashMap<String, u64> = HashMap::new();
+        let mut run_has_binary: HashSet<String> = HashSet::new();
         for &id in &kept {
             let name = self.nodes[id].name.clone();
             if tests_of.get(&name).copied().unwrap_or(0) == 0 {
                 let (key, varied) = compact_run_key(&name);
                 if varied {
                     key_of.insert(id, key.clone());
+                    if self.nodes[id].is_binary {
+                        run_has_binary.insert(key.clone());
+                    }
                     *run_members.entry(key).or_insert(0) += 1;
                 }
             }
         }
         let mut items: Vec<String> = Vec::new();
+        let mut item_binary: Vec<bool> = Vec::new();
         let mut size_suffixes: Vec<String> = Vec::new();
         let mut suffixes: Vec<String> = Vec::new();
         let mut suffix_colors: Vec<&'static str> = Vec::new();
@@ -969,6 +1071,7 @@ impl<'a> CompactRenderer<'a> {
                             label = bash_quote(&label);
                         }
                         items.push(label);
+                        item_binary.push(run_has_binary.contains(&key));
                         size_suffixes.push(String::new());
                         suffixes.push(String::new());
                         suffix_colors.push("");
@@ -982,6 +1085,7 @@ impl<'a> CompactRenderer<'a> {
             }
             let index_label = self.next_index_label(id);
             label = format!("{}{}", index_label, label);
+            let binary = self.nodes[id].is_binary;
             let size_suffix = self.size_suffix(id);
             let mut suffix = String::new();
             let mut suffix_color = self.colors.gray;
@@ -993,6 +1097,9 @@ impl<'a> CompactRenderer<'a> {
                 }
             }
             suffix.push_str(&self.bin_suffix(id));
+            if binary {
+                suffix_color = self.colors.bold_yellow;
+            }
             let count = tests_of.get(&name).copied().unwrap_or(0);
             if count == 1 {
                 suffix.push_str(" (+1 test)");
@@ -1000,17 +1107,20 @@ impl<'a> CompactRenderer<'a> {
                 suffix.push_str(&format!(" (+{} tests)", count));
             }
             items.push(label);
+            item_binary.push(binary);
             size_suffixes.push(size_suffix);
             suffixes.push(suffix);
             suffix_colors.push(suffix_color);
         }
         if orphans == 1 {
             items.push("+1 other test".to_string());
+            item_binary.push(false);
             size_suffixes.push(String::new());
             suffixes.push(String::new());
             suffix_colors.push("");
         } else if orphans > 1 {
             items.push(format!("+{} other tests", orphans));
+            item_binary.push(false);
             size_suffixes.push(String::new());
             suffixes.push(String::new());
             suffix_colors.push("");
@@ -1073,6 +1183,7 @@ impl<'a> CompactRenderer<'a> {
                     &cells,
                     prefix,
                     &items,
+                    &item_binary,
                     &size_suffixes,
                     &suffixes,
                     &suffix_colors,
@@ -1091,6 +1202,7 @@ impl<'a> CompactRenderer<'a> {
                             &cells,
                             prefix,
                             &items,
+                            &item_binary,
                             &size_suffixes,
                             &suffixes,
                             &suffix_colors,
@@ -1105,6 +1217,7 @@ impl<'a> CompactRenderer<'a> {
                         &[i],
                         prefix,
                         &items,
+                        &item_binary,
                         &size_suffixes,
                         &suffixes,
                         &suffix_colors,
@@ -1121,6 +1234,7 @@ impl<'a> CompactRenderer<'a> {
                         &cells,
                         prefix,
                         &items,
+                        &item_binary,
                         &size_suffixes,
                         &suffixes,
                         &suffix_colors,
@@ -1137,6 +1251,7 @@ impl<'a> CompactRenderer<'a> {
                     &cells,
                     prefix,
                     &items,
+                    &item_binary,
                     &size_suffixes,
                     &suffixes,
                     &suffix_colors,
@@ -1156,6 +1271,7 @@ impl<'a> CompactRenderer<'a> {
         cells: &[usize],
         prefix: &str,
         items: &[String],
+        item_binary: &[bool],
         size_suffixes: &[String],
         suffixes: &[String],
         suffix_colors: &[&'static str],
@@ -1170,16 +1286,26 @@ impl<'a> CompactRenderer<'a> {
         };
         write!(out, "{}", lead)?;
         for &c in cells {
+            let item_color = if item_binary[c] {
+                self.colors.bold_yellow
+            } else {
+                self.colors.file.as_str()
+            };
+            let size_color = if item_binary[c] {
+                self.colors.bold_yellow
+            } else {
+                self.colors.gray
+            };
             write!(
                 out,
                 "{}{}{}",
-                self.colors.file, items[c], self.colors.reset
+                item_color, items[c], self.colors.reset
             )?;
             if !size_suffixes[c].is_empty() {
                 write!(
                     out,
                     "{}{}{}",
-                    self.colors.gray, size_suffixes[c], self.colors.reset
+                    size_color, size_suffixes[c], self.colors.reset
                 )?;
             }
             if !suffixes[c].is_empty() {
@@ -1504,6 +1630,7 @@ mod tests {
             folder: "\x1b[1;32m".to_string(),
             gray: "\x1b[90m",
             bold_white: "\x1b[1;37m",
+            bold_yellow: "\x1b[1;33m",
             reset: "\x1b[0m",
             enabled: true,
         };
@@ -1535,6 +1662,7 @@ mod tests {
             folder: "\x1b[1;32m".to_string(),
             gray: "\x1b[90m",
             bold_white: "\x1b[1;37m",
+            bold_yellow: "\x1b[1;33m",
             reset: "\x1b[0m",
             enabled: true,
         };
@@ -1553,6 +1681,50 @@ mod tests {
             "size + line suffixes: {}",
             text
         );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn compact_binary_is_bold_yellow_and_bypasses_isolate() {
+        let dir = temp_dir("bin-color");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::create_dir_all(dir.join("target/debug")).unwrap();
+        fs::write(dir.join("src/main.rs"), b"fn main() {\n}\n").unwrap();
+        fs::write(dir.join("target/debug/app.exe"), b"MZ\x90\x00").unwrap();
+        let mut opts = compact_opts(false, false);
+        opts.bin_flag = true;
+        opts.show_lines = true;
+        crate::filter::isolate_add(&mut opts.isolate_patterns, "*.rs");
+        let colors = Colors {
+            file: "\x1b[32m".to_string(),
+            folder: "\x1b[1;32m".to_string(),
+            gray: "\x1b[90m",
+            bold_white: "\x1b[1;37m",
+            bold_yellow: "\x1b[1;33m",
+            reset: "\x1b[0m",
+            enabled: true,
+        };
+        let matches = MatchIndex::empty();
+        let mut out: Vec<u8> = Vec::new();
+        render(&opts, &colors, &dir, "root", &matches, &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("\x1b[1;33mapp.exe\x1b[0m"), "binary color: {}", text);
+        assert!(
+            text.contains("\x1b[1;33m 0L 4 B\x1b[0m"),
+            "binary size suffix color: {}",
+            text
+        );
+        assert!(text.contains("\x1b[32mmain.rs\x1b[0m"), "non-binary stays file color: {}", text);
+        assert!(!text.contains("\x1b[1;33mmain.rs"), "non-binary colored binary: {}", text);
+
+        // Without other filters, -bin shows only the binary.
+        let mut only = compact_opts(false, false);
+        only.bin_flag = true;
+        let mut out2: Vec<u8> = Vec::new();
+        render(&only, &colors, &dir, "root", &matches, &mut out2).unwrap();
+        let text2 = String::from_utf8(out2).unwrap();
+        assert!(text2.contains("app.exe"), "bin-only missing binary: {}", text2);
+        assert!(!text2.contains("main.rs"), "bin-only included source: {}", text2);
         let _ = fs::remove_dir_all(&dir);
     }
 

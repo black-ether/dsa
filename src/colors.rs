@@ -12,6 +12,7 @@ pub struct Colors {
     pub folder: String,
     pub gray: &'static str,
     pub bold_white: &'static str,
+    pub bold_yellow: &'static str,
     pub reset: &'static str,
     pub enabled: bool,
 }
@@ -23,6 +24,7 @@ impl Colors {
             folder: String::new(),
             gray: "",
             bold_white: "",
+            bold_yellow: "",
             reset: "",
             enabled: false,
         }
@@ -32,6 +34,14 @@ impl Colors {
         let terminal = std::io::stdout().is_terminal();
         let term = env::var_os("TERM");
         let no_color = env::var_os("NO_COLOR");
+        #[cfg(windows)]
+        if terminal && !show_json {
+            let term_ok = term.as_deref() != Some(OsStr::new("dumb"));
+            let no_color_ok = no_color.as_deref().map(|v| v.is_empty()).unwrap_or(true);
+            if term_ok && no_color_ok {
+                enable_virtual_terminal_processing();
+            }
+        }
         Self::resolve(show_json, terminal, term.as_deref(), no_color.as_deref(), &EnvConfig)
     }
 
@@ -52,6 +62,7 @@ impl Colors {
             folder: "\x1b[1;32m".to_string(),
             gray: "\x1b[90m",
             bold_white: "\x1b[1;37m",
+            bold_yellow: "\x1b[1;33m",
             reset: "\x1b[0m",
             enabled: true,
         };
@@ -128,6 +139,29 @@ fn config_path(config_env: &dyn ConfigEnv) -> Option<PathBuf> {
         }
     }
     None
+}
+
+#[cfg(windows)]
+fn enable_virtual_terminal_processing() {
+    use std::ffi::c_void;
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(n_std_handle: u32) -> *mut c_void;
+        fn GetConsoleMode(h_console_handle: *mut c_void, mode: *mut u32) -> i32;
+        fn SetConsoleMode(h_console_handle: *mut c_void, mode: u32) -> i32;
+    }
+    const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5; // -11 as DWORD
+    const ENABLE_VIRTUAL_TERMINAL_PROCESSING: u32 = 0x0004;
+    unsafe {
+        let handle = GetStdHandle(STD_OUTPUT_HANDLE);
+        if handle.is_null() || handle as isize == -1 {
+            return;
+        }
+        let mut mode = 0u32;
+        if GetConsoleMode(handle, &mut mode) != 0 {
+            let _ = SetConsoleMode(handle, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING);
+        }
+    }
 }
 
 fn parse_style(value: &str) -> Option<String> {
@@ -247,6 +281,7 @@ mod tests {
         let env = MapEnv(map);
         let colors = Colors::resolve(false, true, Some(OsStr::new("xterm")), None, &env);
         assert!(colors.enabled);
+        assert_eq!(colors.bold_yellow, "\x1b[1;33m");
         assert_eq!(colors.file, "\x1b[96m");
         assert_eq!(colors.folder, "\x1b[1;34m");
         let _ = fs::remove_dir_all(&dir);

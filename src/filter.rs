@@ -9,7 +9,6 @@ use crate::util::ascii_lower;
 
 pub enum IsolatePattern {
     Bin,
-    BinaryFile,
     Glob(GlobMatcher),
 }
 
@@ -216,7 +215,7 @@ pub fn isolate_add(patterns: &mut Vec<IsolatePattern>, raw: &str) -> bool {
 pub fn has_bin_pattern(patterns: &[IsolatePattern]) -> bool {
     patterns
         .iter()
-        .any(|p| matches!(p, IsolatePattern::Bin | IsolatePattern::BinaryFile))
+        .any(|p| matches!(p, IsolatePattern::Bin))
 }
 
 pub fn isolate_match(patterns: &[IsolatePattern], name: &str, path: Option<&Path>) -> bool {
@@ -224,11 +223,6 @@ pub fn isolate_match(patterns: &[IsolatePattern], name: &str, path: Option<&Path
         match pattern {
             IsolatePattern::Bin => {
                 if bin_name_matches(name, path) {
-                    return true;
-                }
-            }
-            IsolatePattern::BinaryFile => {
-                if strict_bin_match(name, path) {
                     return true;
                 }
             }
@@ -261,9 +255,9 @@ fn strict_binary_extension(name: &str) -> bool {
 }
 
 /// Strict binary detection for `-bin`: conventional executable/shared
-/// library extensions or executable/object magic bytes, without treating
+/// library extensions or executable magic bytes, without treating
 /// scripts, static archives, bytecode or symbol files as binaries.
-fn strict_bin_match(name: &str, path: Option<&Path>) -> bool {
+pub fn strict_bin_match(name: &str, path: Option<&Path>) -> bool {
     if strict_binary_extension(name) {
         return true;
     }

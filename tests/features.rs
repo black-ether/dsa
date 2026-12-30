@@ -273,6 +273,54 @@ fn bin_flag_shows_cross_platform_binaries_and_folders() {
 }
 
 #[test]
+fn bin_flag_bypasses_compact_isolate_and_auto_filter() {
+    let work = TempDir::new("bin-combo");
+    let root = &work.0;
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("target/debug/build/pkg/out")).unwrap();
+    fs::create_dir_all(root.join("scripts/__pycache__")).unwrap();
+    fs::write(root.join("src/main.rs"), b"fn main() {\n}\n").unwrap();
+    fs::write(root.join("target/debug/app.exe"), b"MZ\x90\x00\x01\x02").unwrap();
+    fs::write(
+        root.join("target/debug/build/pkg/out/libx.rlib"),
+        b"!<arch>\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("scripts/__pycache__/x.cpython-314.pyc"),
+        b"\xcb\r\r\nfake",
+    )
+    .unwrap();
+
+    let (code, stdout, stderr) = run_in(
+        root,
+        &["-bin", "-c", "-is", "*.rs", "-af", "--lines"],
+    );
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("main.rs"), "filtered source missing:\n{}", text);
+    assert!(text.contains("2L"), "source lines missing:\n{}", text);
+    assert!(text.contains("app.exe"), "bypassed binary missing:\n{}", text);
+    assert!(text.contains("6 B"), "bypassed binary size missing:\n{}", text);
+    assert!(text.contains("0L"), "binary line suffix missing:\n{}", text);
+    for forbidden in ["libx", "rlib", ".pyc", "__pycache__"] {
+        assert!(
+            !text.contains(forbidden),
+            "build cache {:?} leaked into combo:\n{}",
+            forbidden,
+            text
+        );
+    }
+
+    let (code, stdout, _) = run_in(root, &["-bin", "-is", "*.rs"]);
+    assert_eq!(code, 0);
+    let tree = String::from_utf8(stdout).unwrap();
+    assert!(tree.contains("app.exe"), "tree binary bypass missing:\n{}", tree);
+    assert!(tree.contains("main.rs"), "tree source missing:\n{}", tree);
+}
+
+#[test]
 fn summary_flag_reports_categories_and_percentages() {
     let work = TempDir::new("sum");
     let root = &work.0;
