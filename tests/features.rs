@@ -74,6 +74,10 @@ fn version_and_help_cover_s3_surface() {
     assert!(help.contains("With -d, directories show the recursive total"), "help -d --lines text missing");
     assert!(help.contains("-bin, --bin"), "help -bin missing");
     assert!(help.contains("-sum, --sum, --summary"), "help -sum missing");
+    assert!(
+        help.contains("comma-separated list") && help.contains("-xd \"tasks,*_tests\""),
+        "help exclusion comma-list text missing"
+    );
     assert!(help.contains("--compact"), "long alias missing");
     assert!(help.contains("--sizes"), "long alias missing");
 }
@@ -442,6 +446,70 @@ fn bin_lines_skip_binary_files_in_rows_and_directory_totals() {
         .find(|s| s.contains("app.exe"))
         .expect("binary json object missing");
     assert!(!app_obj.contains("\"Lines\""), "binary JSON counted lines: {}", app_obj);
+}
+
+#[test]
+fn exclude_flags_accept_comma_lists_like_repeated_flags() {
+    let work = TempDir::new("exclude-comma");
+    let root = &work.0;
+    for dir in ["tasks", "foo_tests", "cache-12", "tmp7", "src"] {
+        fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    fs::write(root.join("tasks/plan.txt"), b"plan\n").unwrap();
+    fs::write(root.join("foo_tests/test.txt"), b"test\n").unwrap();
+    fs::write(root.join("cache-12/c.txt"), b"cache\n").unwrap();
+    fs::write(root.join("tmp7/t.txt"), b"tmp\n").unwrap();
+    fs::write(root.join("src/main.txt"), b"src\n").unwrap();
+    fs::write(root.join("a.log"), b"log\n").unwrap();
+    fs::write(root.join("b.tmp"), b"tmp\n").unwrap();
+    fs::write(root.join("c.keep"), b"keep\n").unwrap();
+
+    let run = |args: &[&str]| -> String {
+        let (code, stdout, stderr) = run_in(root, args);
+        assert_eq!(code, 0, "args {:?} stderr {}", args, String::from_utf8_lossy(&stderr));
+        assert!(stderr.is_empty(), "args {:?} stderr {}", args, String::from_utf8_lossy(&stderr));
+        String::from_utf8(stdout).unwrap()
+    };
+    let assert_pair = |comma: &[&str], repeated: &[&str]| -> String {
+        let a = run(comma);
+        let b = run(repeated);
+        assert_eq!(a, b, "comma args {:?} != repeated args {:?}", comma, repeated);
+        a
+    };
+
+    let dirs = assert_pair(
+        &["-l", "2", "-xd", "tasks, *_tests, ,"],
+        &["-l", "2", "-xd", "tasks", "-xd", "*_tests"],
+    );
+    assert!(!dirs.contains("tasks"), "-xd comma leaked tasks:\n{}", dirs);
+    assert!(!dirs.contains("foo_tests"), "-xd comma leaked foo_tests:\n{}", dirs);
+    assert!(dirs.contains("src"), "-xd removed unrelated dir:\n{}", dirs);
+
+    let files = assert_pair(
+        &["-l", "2", "-xf", r"\.log$ , , \.tmp$ "],
+        &["-l", "2", "-xf", r"\.log$", "-xf", r"\.tmp$"],
+    );
+    assert!(!files.contains("a.log"), "-xf comma leaked a.log:\n{}", files);
+    assert!(!files.contains("b.tmp"), "-xf comma leaked b.tmp:\n{}", files);
+    assert!(files.contains("c.keep"), "-xf removed unrelated file:\n{}", files);
+
+    let dir_regexes = assert_pair(
+        &["-l", "2", "-xdr", "^cache-[0-9]+$, , ^tmp[0-9]+$"],
+        &["-l", "2", "-xdr", "^cache-[0-9]+$", "-xdr", "^tmp[0-9]+$"],
+    );
+    assert!(!dir_regexes.contains("cache-12"), "-xdr comma leaked cache-12:\n{}", dir_regexes);
+    assert!(!dir_regexes.contains("tmp7"), "-xdr comma leaked tmp7:\n{}", dir_regexes);
+    assert!(dir_regexes.contains("src"), "-xdr removed unrelated dir:\n{}", dir_regexes);
+
+    for flag in ["-xd", "-xf", "-xdr"] {
+        let (code, _stdout, stderr) = run_in(root, &[flag, " , , "]);
+        assert_eq!(code, 2, "{} empty comma list should fail", flag);
+        assert!(
+            String::from_utf8(stderr).unwrap().contains("expects an exclusion pattern"),
+            "{} empty comma list error",
+            flag
+        );
+    }
 }
 
 #[test]

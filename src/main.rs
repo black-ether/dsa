@@ -98,10 +98,12 @@ Exclusions
   -xdr, --exclude-dir-regex REGEX
                  Exclude directories by name using a regex.
 
-  Quote patterns and repeat flags to supply multiple patterns. Matching
-  is case-insensitive and applies at every depth. Regexes use Rust regex
-  syntax. Excluded directories are skipped during traversal.
-  Folder counts and sizes measure folder contents before exclusions.
+  Supply multiple patterns with a comma-separated list (spaces around
+  items are trimmed and empty items are ignored), e.g.
+  -xd "tasks,*_tests", or repeat the flag. Matching is case-insensitive
+  and applies at every depth. Regexes use Rust regex syntax. Excluded
+  directories are skipped during traversal. Folder counts and sizes
+  measure folder contents before exclusions.
 
 Other options
   -c, --compact  Clean concise whole-repo tree: directories first,
@@ -850,27 +852,38 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
                         eprintln!("dsa: {} expects an exclusion pattern", canonical_flag);
                         return Err(2);
                     }
-                    if canonical_flag == "-xd" {
-                        opts.excluded_dir_globs.push(GlobMatcher::new(&pattern));
-                    } else {
-                        match RegexBuilder::new(&pattern)
-                            .case_insensitive(true)
-                            .build()
-                        {
-                            Ok(re) => {
-                                if canonical_flag == "-xf" {
-                                    opts.excluded_file_regexes.push(re);
-                                } else {
-                                    opts.excluded_dir_regexes.push(re);
+                    let items: Vec<&str> = pattern
+                        .split(',')
+                        .map(|part| part.trim_matches(|c| c == ' ' || c == '\t'))
+                        .filter(|part| !part.is_empty())
+                        .collect();
+                    if items.is_empty() {
+                        eprintln!("dsa: {} expects an exclusion pattern", canonical_flag);
+                        return Err(2);
+                    }
+                    for item in items {
+                        if canonical_flag == "-xd" {
+                            opts.excluded_dir_globs.push(GlobMatcher::new(item));
+                        } else {
+                            match RegexBuilder::new(item)
+                                .case_insensitive(true)
+                                .build()
+                            {
+                                Ok(re) => {
+                                    if canonical_flag == "-xf" {
+                                        opts.excluded_file_regexes.push(re);
+                                    } else {
+                                        opts.excluded_dir_regexes.push(re);
+                                    }
                                 }
-                            }
-                            Err(_) => {
-                                eprintln!(
-                                    "dsa: invalid regular expression for {}: {}",
-                                    canonical_flag,
-                                    bash_quote(&pattern)
-                                );
-                                return Err(2);
+                                Err(_) => {
+                                    eprintln!(
+                                        "dsa: invalid regular expression for {}: {}",
+                                        canonical_flag,
+                                        bash_quote(item)
+                                    );
+                                    return Err(2);
+                                }
                             }
                         }
                     }
