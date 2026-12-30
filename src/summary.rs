@@ -5,7 +5,7 @@ use std::path::Path;
 use tokei::{Config, Languages};
 
 use crate::filter::MatchIndex;
-use crate::util::{ascii_lower, display_name};
+use crate::util::ascii_lower;
 use crate::Options;
 
 const DOC_EXTS: &[&str] = &[
@@ -188,45 +188,20 @@ pub fn render(
     out: &mut dyn Write,
 ) -> io::Result<()> {
     let stats = compute(opts, canonical, matches);
-    let root_name = canonical
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    let shown = if root_name.is_empty() {
-        ".".to_string()
-    } else {
-        display_name(&root_name)
-    };
-    writeln!(out, "\nSummary: {}/", shown)?;
+    let p = |n| percent(n, stats.total);
     writeln!(
         out,
-        "  {:<11}{:>9} lines ({:>5.1}%)",
-        "production",
+        "production {} ({:.1}%)  tests {} ({:.1}%)  docs {} ({:.1}%)  comments {} ({:.1}%)",
         stats.production,
-        percent(stats.production, stats.total)
-    )?;
-    writeln!(
-        out,
-        "  {:<11}{:>9} lines ({:>5.1}%)",
-        "tests",
+        p(stats.production),
         stats.tests,
-        percent(stats.tests, stats.total)
-    )?;
-    writeln!(
-        out,
-        "  {:<11}{:>9} lines ({:>5.1}%)",
-        "docs",
+        p(stats.tests),
         stats.docs,
-        percent(stats.docs, stats.total)
-    )?;
-    writeln!(
-        out,
-        "  {:<11}{:>9} lines ({:>5.1}%)",
-        "comments",
+        p(stats.docs),
         stats.comments,
-        percent(stats.comments, stats.total)
+        p(stats.comments)
     )?;
-    writeln!(out, "  {:<11}{:>9} lines", "total", stats.total)?;
+    writeln!(out, "total {}", stats.total)?;
     Ok(())
 }
 

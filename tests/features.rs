@@ -339,7 +339,7 @@ fn bin_lines_skip_binary_files_in_rows_and_directory_totals() {
     let text = String::from_utf8(stdout).unwrap();
     assert!(text.contains("bin") && text.contains("L2"), "dir total:\n{}", text);
     assert!(!text.contains("L5"), "binary newlines counted in dir total:\n{}", text);
-    assert!(!text.contains("other"), "folder without binaries shown:\n{}", text);
+    assert!(text.contains("other") && text.contains("src"), "-d dirs missing:\n{}", text);
     assert!(text.contains("app.exe"), "-bin did not bypass -d:\n{}", text);
     assert!(text.contains("5 B"), "binary size missing under -d:\n{}", text);
     let app_line = text.lines().find(|l| l.contains("app.exe")).unwrap();
@@ -350,6 +350,7 @@ fn bin_lines_skip_binary_files_in_rows_and_directory_totals() {
     let compact = String::from_utf8(stdout).unwrap();
     assert!(compact.contains("bin/ 2L"), "compact dir total:\n{}", compact);
     assert!(!compact.contains("5L"), "compact included binary lines:\n{}", compact);
+    assert!(compact.contains("src/") && compact.contains("other/"), "compact -d dirs missing:\n{}", compact);
     assert!(compact.contains("app.exe"), "-bin compact did not bypass -d:\n{}", compact);
     assert!(compact.contains("5 B"), "compact binary size missing under -d:\n{}", compact);
 
@@ -401,22 +402,27 @@ fn summary_respects_listing_filters_and_combinations() {
     };
 
     let all = summary(&["-sum"]);
-    assert!(all.contains("10 lines"), "all:\n{}", all);
+    assert!(all.contains("production 3 (30.0%)"), "all:\n{}", all);
+    assert!(all.contains("tests 2 (20.0%)"), "all tests:\n{}", all);
+    assert!(all.contains("docs 4 (40.0%)"), "all docs:\n{}", all);
+    assert!(all.contains("comments 1 (10.0%)"), "all comments:\n{}", all);
+    assert!(all.contains("total 10\n"), "all total:\n{}", all);
+    assert!(!all.contains("Summary:"), "header should be gone:\n{}", all);
 
     let rs = summary(&["-sum", "-is", "*.rs"]);
-    assert!(rs.contains("5 lines"), "-is filter:\n{}", rs);
-    assert!(rs.contains("docs               0 lines"), "-is docs:\n{}", rs);
+    assert!(rs.contains("total 5\n"), "-is filter:\n{}", rs);
+    assert!(rs.contains("docs 0 (0.0%)"), "-is docs:\n{}", rs);
 
     let no_tests = summary(&["-sum", "-xd", "tests"]);
-    assert!(no_tests.contains("8 lines"), "-xd filter:\n{}", no_tests);
-    assert!(no_tests.contains("tests              0 lines"), "-xd tests:\n{}", no_tests);
+    assert!(no_tests.contains("total 8\n"), "-xd filter:\n{}", no_tests);
+    assert!(no_tests.contains("tests 0 (0.0%)"), "-xd tests:\n{}", no_tests);
 
     let no_txt = summary(&["-sum", "-xf", r"\.txt$"]);
-    assert!(no_txt.contains("9 lines"), "-xf filter:\n{}", no_txt);
+    assert!(no_txt.contains("total 9\n"), "-xf filter:\n{}", no_txt);
 
     let matched = summary(&["-sum", "-mf", "main", "0", "2"]);
-    assert!(matched.contains("3 lines"), "-mf filter:\n{}", matched);
-    assert!(matched.contains("docs               0 lines"), "-mf docs:\n{}", matched);
+    assert!(matched.contains("total 3\n"), "-mf filter:\n{}", matched);
+    assert!(matched.contains("docs 0 (0.0%)"), "-mf docs:\n{}", matched);
 
     // -af works with or without -c with -sum and excludes node_modules.
     for args in [
@@ -424,15 +430,15 @@ fn summary_respects_listing_filters_and_combinations() {
         vec!["-sum", "-c", "-af"],
     ] {
         let out = summary(&args);
-        assert!(out.contains("5 lines"), "args {:?}:\n{}", args, out);
+        assert!(out.contains("total 5\n"), "args {:?}:\n{}", args, out);
     }
 
     // -d listing is shown before the summary.
     let dirs = summary(&["-d", "-sum"]);
     assert!(dirs.contains("src"), "-d listing missing dirs:\n{}", dirs);
     assert!(dirs.contains("tests"), "-d listing missing dirs:\n{}", dirs);
-    assert!(dirs.contains("Summary:"), "summary missing:\n{}", dirs);
-    assert!(dirs.contains("10 lines"), "summary total missing:\n{}", dirs);
+    assert!(!dirs.contains("Summary:"), "summary header should be gone:\n{}", dirs);
+    assert!(dirs.contains("total 10\n"), "summary total missing:\n{}", dirs);
 
     // -j -sum outputs valid JSON with Summary and Entries.
     let json = summary(&["-j", "-sum", "-l", "2", "-is", "*.rs"]);
@@ -466,16 +472,14 @@ fn summary_flag_reports_categories_and_percentages() {
     assert_eq!(code, 0);
     assert!(stderr.is_empty());
     let text = String::from_utf8(stdout.clone()).unwrap();
-    assert!(text.contains("Summary:"), "missing summary header:\n{}", text);
-    assert!(text.contains("production"), "missing production:\n{}", text);
-    assert!(text.contains("tests"), "missing tests:\n{}", text);
-    assert!(text.contains("docs"), "missing docs:\n{}", text);
-    assert!(text.contains("comments"), "missing comments:\n{}", text);
-    // production=4, tests=5, docs=4 (README 3 + notes 1), comments=2, total=15
-    assert!(text.contains("4 lines ( 26.7%)"), "production/docs count:\n{}", text);
-    assert!(text.contains("5 lines ( 33.3%)"), "tests count:\n{}", text);
-    assert!(text.contains("2 lines ( 13.3%)"), "comments count:\n{}", text);
-    assert!(text.contains("15 lines"), "total count:\n{}", text);
+    assert!(!text.contains("Summary:"), "summary header should be gone:\n{}", text);
+    assert!(text.contains("production 4 (26.7%)"), "production count:\n{}", text);
+    assert!(text.contains("tests 5 (33.3%)"), "tests count:\n{}", text);
+    assert!(text.contains("docs 4 (26.7%)"), "docs count:\n{}", text);
+    assert!(text.contains("comments 2 (13.3%)"), "comments count:\n{}", text);
+    assert!(text.contains("total 15\n"), "total count:\n{}", text);
+    assert!(text.contains("\n\nproduction 4"), "expected one blank line before summary:\n{}", text);
+    assert!(!text.contains("\n\n\nproduction 4"), "expected only one blank line before summary:\n{}", text);
     let (code2, stdout2, _) = run_in(root, &["--summary"]);
     assert_eq!(code2, 0);
     assert_eq!(stdout, stdout2);

@@ -61,14 +61,14 @@ Listing options
                  binary files are excluded from line counts (only their
                  size is shown). Add -s for folder sizes.
   -sum, --sum, --summary
-                 Append a repository line summary to the view: production
-                 code, tests, docs and comments with percentages of total
-                 lines. Uses tokei language/comment counts; docs files
-                 count as docs, test files as tests, and blank lines in
-                 code files stay with production/tests; total is the sum
-                 of the four categories. Respects -a, -is, -x*,
-                 -mf/-mfd and -af (also with -c). With -j the output is a
-                 JSON object with Summary and Entries.
+                 Append a bare two-line repository line summary to the
+                 view: production, tests, docs and comments with
+                 percentages of total lines, then the total. Uses tokei
+                 language/comment counts; docs files count as docs, test
+                 files as tests, and blank lines in code files stay with
+                 production/tests. Respects -a, -is, -x*, -mf/-mfd and
+                 -af (also with -c). With -j the output is a JSON object
+                 with Summary and Entries.
   -sp, --sort KEYS
                  Apply comma-separated sort keys at each level. Name
                  ascending is the default and breaks ties.
@@ -225,7 +225,8 @@ struct Entry {
 }
 
 pub(crate) fn bin_other_filters(opts: &Options) -> bool {
-    !opts.isolate_patterns.is_empty()
+    opts.directories_only
+        || !opts.isolate_patterns.is_empty()
         || opts.auto_filter
         || !opts.match_specs.is_empty()
         || !opts.excluded_file_regexes.is_empty()
@@ -408,6 +409,7 @@ fn render_listing(
         let root = root_name_of(canonical);
         let result = compact::render(opts, colors, canonical, &root, matches, out)?;
         if opts.summary {
+            out.write_all(b"\n")?;
             summary::render(opts, canonical, matches, out)?;
         }
         Ok((result.entries, result.indexed))
@@ -459,6 +461,9 @@ fn render_listing(
             out.write_all(b"\n")?;
         }
         if opts.summary {
+            if opts.depth != 0 {
+                out.write_all(b"\n")?;
+            }
             summary::render(opts, canonical, matches, out)?;
         }
         Ok((renderer.entries, renderer.indexed))

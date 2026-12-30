@@ -72,8 +72,9 @@ Notes:
   recursive folder sizes too. With `--lines`, binary files (and build
   cache artifacts) are excluded from line counts; binary rows show only
   their size.
-- `-sum` / `--summary` appends line totals for production code, tests,
-  docs and comments to the view, with percentages of total counted lines (tokei-
+- `-sum` / `--summary` appends a bare two-line summary (categories
+  with percentages, then total) to the view, with percentages of total
+  counted lines (tokei-
   supported files; docs paths/extensions count as docs, test paths and
   names as tests, comment lines in code as comments, and remaining
   non-comment lines including blanks as production/tests). It respects
