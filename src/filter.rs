@@ -253,24 +253,18 @@ fn binary_extension(name: &str) -> bool {
         || lower.ends_with(".so")
         || lower.ends_with(".dylib")
         || lower.ends_with(".bin")
-        || lower.ends_with(".o")
-        || lower.ends_with(".obj")
-        || lower.ends_with(".a")
-        || lower.ends_with(".lib")
-        || lower.ends_with(".class")
-        || lower.ends_with(".jar")
-        || lower.ends_with(".war")
-        || lower.ends_with(".wasm")
-        || lower.ends_with(".node")
-        || lower.ends_with(".pyd")
-        || lower.ends_with(".pyc")
-        || lower.ends_with(".pdb")
 }
 
-/// Strict binary detection for `-bin`: conventional binary extensions or
-/// binary magic bytes, without treating executable scripts as binaries.
+fn strict_binary_extension(name: &str) -> bool {
+    let lower = ascii_lower(name);
+    binary_extension(name) || lower.ends_with(".wasm")
+}
+
+/// Strict binary detection for `-bin`: conventional executable/shared
+/// library extensions or executable/object magic bytes, without treating
+/// scripts, static archives, bytecode or symbol files as binaries.
 fn strict_bin_match(name: &str, path: Option<&Path>) -> bool {
-    if binary_extension(name) {
+    if strict_binary_extension(name) {
         return true;
     }
     match path {
@@ -297,9 +291,56 @@ fn bin_name_matches(name: &str, path: Option<&Path>) -> bool {
     false
 }
 
-/// Detect executable/object binary formats by magic bytes, independent of
+/// Directories/files skipped by `-bin` because they hold build-cache
+/// intermediates rather than final binaries. Keeps final outputs directly
+/// under Cargo profile directories (`target/debug/<bin>`,
+/// `target/release/<bin>`) and generic build directories (`build/<app>`).
+pub fn bin_path_skipped(rel: &str) -> bool {
+    let parts: Vec<String> = rel
+        .split('/')
+        .filter(|p| !p.is_empty())
+        .map(ascii_lower)
+        .collect();
+    for part in &parts {
+        if matches!(
+            part.as_str(),
+            ".git"
+                | "__pycache__"
+                | ".pytest_cache"
+                | ".mypy_cache"
+                | ".ruff_cache"
+                | ".tox"
+                | "node_modules"
+        ) {
+            return true;
+        }
+    }
+    for (i, part) in parts.iter().enumerate() {
+        if part == "target" {
+            for later in &parts[i + 1..] {
+                if matches!(
+                    later.as_str(),
+                    "build"
+                        | "deps"
+                        | "incremental"
+                        | ".fingerprint"
+                        | "examples"
+                        | "doc"
+                        | "package"
+                        | "tmp"
+                ) {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+/// Detect executable/shared binary formats by magic bytes, independent of
 /// the host platform and file extension. Covers ELF, Mach-O (thin and
-/// universal), PE/COFF, WebAssembly, Java class and ar archives.
+/// universal) and PE, plus WebAssembly. Static archives, object files,
+/// bytecode and symbol files are intentionally excluded.
 pub fn has_binary_magic(path: &Path) -> bool {
     let mut f = match File::open(path) {
         Ok(f) => f,
@@ -310,7 +351,6 @@ pub fn has_binary_magic(path: &Path) -> bool {
         Ok(n) => n,
         Err(_) => return false,
     };
-    let h = &head[..n];
     if n >= 4 {
         let m4: [u8; 4] = [head[0], head[1], head[2], head[3]];
         if m4 == *b"\x7fELF"
@@ -319,16 +359,20 @@ pub fn has_binary_magic(path: &Path) -> bool {
             || m4 == [0xce, 0xfa, 0xed, 0xfe]
             || m4 == [0xfe, 0xed, 0xfa, 0xcf]
             || m4 == [0xcf, 0xfa, 0xed, 0xfe]
-            || m4 == [0xca, 0xfe, 0xba, 0xbe]
-            || m4 == [0xbe, 0xba, 0xfe, 0xca]
         {
             return true;
         }
+        if n >= 8 && (m4 == [0xca, 0xfe, 0xba, 0xbe] || m4 == [0xbe, 0xba, 0xfe, 0xca])
+        {
+            let nfat = u32::from_be_bytes([head[4], head[5], head[6], head[7]]);
+            // Mach-O universal binaries have a small architecture count;
+            // Java class files sharing 0xcafebabe have a major version here.
+            if (1..=32).contains(&nfat) {
+                return true;
+            }
+        }
     }
-    if n >= 2 && &head[..2] == b"MZ" {
-        return true;
-    }
-    n >= 8 && h == b"!<arch>\n"
+    n >= 2 && &head[..2] == b"MZ"
 }
 
 #[cfg(not(windows))]
@@ -391,23 +435,42 @@ mod tests {
             ("elf.out", b"\x7fELF\x02\x01\x01\x00"),
             ("macho.dat", &[0xcf, 0xfa, 0xed, 0xfe, 0, 0, 0, 0]),
             ("macho32.bin2", &[0xfe, 0xed, 0xfa, 0xce, 0, 0, 0, 0]),
-            ("fat.mac", &[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 0]),
+            ("fat.mac", &[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 2]),
             ("pe.dll2", b"MZ\x90\x00\x03\x00\x00\x00"),
             ("mod.wasm2", b"\0asm\x01\x00\x00\x00"),
-            ("lib.a2", b"!<arch>\n"),
-            ("class.xyz", &[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52]),
         ];
         for (name, bytes) in cases {
             let p = dir.join(name);
             fs::write(&p, bytes).unwrap();
             assert!(bin_match(name, Some(&p)), "should detect {} as binary", name);
         }
+        let ar = dir.join("libfoo.rlib");
+        fs::write(&ar, b"!<arch>\n").unwrap();
+        assert!(!bin_match("libfoo.rlib", Some(&ar)));
+        let class = dir.join("Foo.class");
+        fs::write(&class, &[0xca, 0xfe, 0xba, 0xbe, 0, 0, 0, 52]).unwrap();
+        assert!(!bin_match("Foo.class", Some(&class)));
         let txt = dir.join("notes.xyz");
         fs::write(&txt, b"just some text\n").unwrap();
         assert!(!bin_match("notes.xyz", Some(&txt)));
-        let ext = dir.join("anything.o");
+        let ext = dir.join("anything.so");
         fs::write(&ext, b"whatever").unwrap();
-        assert!(bin_match("anything.o", Some(&ext)));
+        assert!(bin_match("anything.so", Some(&ext)));
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn bin_path_skips_build_cache_intermediates() {
+        assert!(bin_path_skipped("target/debug/build/pkg/out/libx.rlib"));
+        assert!(bin_path_skipped("target/debug/deps/libx.rlib"));
+        assert!(bin_path_skipped("target/release/incremental/foo"));
+        assert!(bin_path_skipped(".git/objects/ab/cd"));
+        assert!(bin_path_skipped("scripts/__pycache__/file.pyc"));
+        assert!(bin_path_skipped("node_modules/pkg/file"));
+        assert!(!bin_path_skipped("target/debug/gev.exe"));
+        assert!(!bin_path_skipped("target/release/gev.exe"));
+        assert!(!bin_path_skipped("target/x86_64-unknown-linux-gnu/release/app"));
+        assert!(!bin_path_skipped("build/myapp"));
+        assert!(!bin_path_skipped("src/main.rs"));
     }
 }

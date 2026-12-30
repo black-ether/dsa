@@ -6,7 +6,7 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 
 use crate::colors::Colors;
-use crate::filter::{bin_match, has_bin_pattern, isolate_match, MatchIndex};
+use crate::filter::{bin_match, bin_path_skipped, has_bin_pattern, isolate_match, MatchIndex};
 use crate::metrics;
 use crate::util::{ascii_lower, bash_quote, fold_cmp, has_control, join_posix, posix_display, text_width};
 use crate::Options;
@@ -237,6 +237,9 @@ fn walk_plain(opts: &Options, dir: &Path, prefix: &str, out: &mut Vec<String>) {
         } else {
             format!("{}/{}", prefix, name)
         };
+        if opts.bin_flag && bin_path_skipped(&rel) {
+            continue;
+        }
         if ft.is_dir() {
             walk_plain(opts, &path, &rel, out);
         } else if ft.is_file() || ft.is_symlink() {
@@ -258,6 +261,9 @@ fn filter_paths(
     let mut kept = Vec::new();
     for path in rel_paths {
         if path.is_empty() {
+            continue;
+        }
+        if opts.bin_flag && bin_path_skipped(&path) {
             continue;
         }
         let full = target.join(&path);

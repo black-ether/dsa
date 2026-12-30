@@ -172,7 +172,11 @@ fn bin_flag_shows_cross_platform_binaries_and_folders() {
     fs::create_dir_all(root.join("bin")).unwrap();
     fs::create_dir_all(root.join("deep/nested")).unwrap();
     fs::create_dir_all(root.join("lib")).unwrap();
-    fs::create_dir_all(root.join("scripts")).unwrap();
+    fs::create_dir_all(root.join("scripts/__pycache__")).unwrap();
+    fs::create_dir_all(root.join("target/debug/build/pkg/out")).unwrap();
+    fs::create_dir_all(root.join("target/debug/deps")).unwrap();
+    fs::create_dir_all(root.join("target/release")).unwrap();
+    fs::create_dir_all(root.join("build")).unwrap();
     fs::write(root.join("bin/tool"), b"\x7fELF\x02\x01\x01\x00rest").unwrap();
     fs::write(
         root.join("deep/nested/macapp"),
@@ -183,36 +187,89 @@ fn bin_flag_shows_cross_platform_binaries_and_folders() {
     fs::write(root.join("lib/wasm.mod"), b"\0asm\x01\x00\x00\x00").unwrap();
     fs::write(root.join("scripts/readme.txt"), b"just text\n").unwrap();
     fs::write(root.join("scripts/script"), b"#!/bin/sh\necho hi\n").unwrap();
+    fs::write(
+        root.join("scripts/__pycache__/readme.cpython-314.pyc"),
+        b"\xcb\r\r\nfake pyc",
+    )
+    .unwrap();
+    fs::write(root.join("target/debug/gev.exe"), b"MZ\x90\x00\x01\x02").unwrap();
+    fs::write(root.join("target/debug/gev.pdb"), b"pdb").unwrap();
+    fs::write(root.join("target/release/tool"), b"\x7fELF\x02\x01\x01\x00abcd").unwrap();
+    fs::write(
+        root.join("target/debug/build/pkg/out/libx.rlib"),
+        b"!<arch>\n",
+    )
+    .unwrap();
+    fs::write(root.join("target/debug/deps/libx.rlib"), b"!<arch>\n").unwrap();
+    fs::write(root.join("build/app"), b"\x7fELF\x02\x01\x01\x00").unwrap();
 
     let (code, stdout, stderr) = run_in(root, &["-bin"]);
     assert_eq!(code, 0);
     assert!(stderr.is_empty());
     let text = String::from_utf8(stdout).unwrap();
     for expected in [
-        "bin/ 12 B",
+        "bin/",
         "tool 12 B",
-        "deep/ 8 B",
-        "nested/ 8 B",
+        "deep/",
+        "nested/",
         "macapp 8 B",
-        "lib/ 12 B",
+        "lib/",
         "winlib.dat 4 B",
         "wasm.mod 8 B",
+        "target/",
+        "debug/",
+        "gev.exe 6 B",
+        "release/",
+        "build/",
+        "app 8 B",
     ] {
         assert!(text.contains(expected), "missing {:?} in -bin output:\n{}", expected, text);
     }
-    assert!(!text.contains("readme.txt"), "text file included in -bin: {}", text);
-    assert!(!text.contains("script"), "script without binary magic included in -bin: {}", text);
+    for forbidden in [
+        "readme.txt",
+        "script",
+        ".pyc",
+        "__pycache__",
+        "pdb",
+        "rlib",
+        "pkg",
+        "deps",
+        "libx",
+    ] {
+        assert!(
+            !text.contains(forbidden),
+            "unexpected {:?} in -bin output:\n{}",
+            forbidden,
+            text
+        );
+    }
+    assert!(!text.contains("bin/ 12 B"), "folder sizes should not be shown:\n{}", text);
 
     let (code, stdout, _) = run_in(root, &["-c", "-bin"]);
     assert_eq!(code, 0);
     let compact = String::from_utf8(stdout).unwrap();
     assert!(compact.contains("bin/tool 12 B"), "compact: {}", compact);
     assert!(compact.contains("deep/nested/macapp 8 B"), "compact: {}", compact);
+    assert!(compact.contains("release/tool 12 B"), "compact: {}", compact);
+    assert!(compact.contains("build/app 8 B"), "compact: {}", compact);
+    for forbidden in ["rlib", ".pyc", "pdb", "deps", "pkg"] {
+        assert!(!compact.contains(forbidden), "compact has {:?}: {}", forbidden, compact);
+    }
 
     let (code, stdout, _) = run_in(root, &["-bin", "-l", "1"]);
     assert_eq!(code, 0);
     let limited = String::from_utf8(stdout).unwrap();
     assert!(!limited.contains("macapp"), "-l 1 should cap depth: {}", limited);
+
+    let empty_work = TempDir::new("bin-none");
+    fs::create_dir_all(empty_work.0.join("src")).unwrap();
+    fs::write(empty_work.0.join("src/main.rs"), b"fn main() {}\n").unwrap();
+    let (code, stdout, stderr) = run_in(&empty_work.0, &["-bin"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(!text.contains("main.rs"), "source-only repo listed binary: {}", text);
+    assert_eq!(text.lines().filter(|l| !l.trim().is_empty()).count(), 1, "should only show root header: {}", text);
 }
 
 #[test]

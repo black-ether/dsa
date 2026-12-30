@@ -54,12 +54,17 @@ Notes:
   directories shows the recursive total newline count of all regular
   files they contain (hidden files inside the directory count; symlinks
   inside directories are not followed).
-- `-bin` / `--bin` lists only binary files and the folders that contain
-  them, with sizes. Binaries are detected by common extensions and by
-  magic bytes (ELF, Mach-O, PE, WebAssembly, class, ar) across Linux,
-  macOS and Windows, so it works for any repo. It searches the whole
-  tree unless `--depth` caps it; `-d` hides the files and shows only
-  the folders that contain binaries.
+- `-bin` / `--bin` lists only built binary files and the folders that
+  contain them, with sizes on the binary files. Binaries are detected
+  by executable/shared-library extensions and by magic bytes (ELF,
+  Mach-O, PE, WebAssembly) across Linux, macOS and Windows. Build-cache
+  intermediates are skipped: Cargo `target` `build`/`deps`/`incremental`
+  dirs, `__pycache__`/`.pyc`, `.rlib`/`.pdb`, `node_modules`, `.git`.
+  Final outputs under `target/debug/<bin>` or `target/release/<bin>`
+  and generic `build/<bin>` dirs are shown; if nothing has been built,
+  nothing is listed. It searches all depths unless `--depth` caps it;
+  `-d` shows only the folders containing binaries; add `--sizes` for
+  recursive folder sizes too.
 - `-sum` / `--summary` prints line totals for production code, tests,
   docs and comments with percentages of total counted lines (tokei-
   supported files; docs paths/extensions count as docs, test paths and

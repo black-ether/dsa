@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use colors::Colors;
-use filter::{has_bin_pattern, isolate_match, IsolatePattern, MatchIndex, MatchSpec};
+use filter::{bin_path_skipped, has_bin_pattern, isolate_match, IsolatePattern, MatchIndex, MatchSpec};
 use glob::GlobMatcher;
 use regex::{Regex, RegexBuilder};
 use util::{ascii_lower, bash_quote, display_name, env_path, fold_cmp, join_posix, json_string, posix_display};
@@ -48,11 +48,13 @@ Listing options
   --lines        Show file newline counts as L<number>, like wc -l.
                  With -d, directories show the recursive total of their
                  contained files.
-  -bin, --bin    Show only binary files and the folders that contain
-                 them, with their sizes. Detects conventional binary
-                 extensions plus ELF, Mach-O, PE, wasm, class and ar
-                 magic bytes on every platform; searches all depths
-                 unless -l caps it.
+  -bin, --bin    Show only built binary files and the folders that
+                 contain them, with sizes on the binary files. Skips
+                 build-cache intermediates (Cargo target build/deps,
+                 __pycache__/.pyc/rlib/pdb, node_modules). Detects
+                 executable/shared binary extensions plus ELF, Mach-O,
+                 PE and wasm magic bytes on every platform; searches all
+                 depths unless -l caps it. Add -s for folder sizes.
   -sum, --sum, --summary
                  Print a repository line summary: production code,
                  tests, docs and comments with percentages of total
@@ -542,7 +544,6 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
                 }
                 "-bin" | "--bin" | "--binaries" => {
                     opts.bin_flag = true;
-                    opts.show_size = true;
                     if !has_bin_pattern(&opts.isolate_patterns) {
                         opts.isolate_patterns.push(IsolatePattern::BinaryFile);
                     }
@@ -885,7 +886,7 @@ impl<'a> Renderer<'a> {
                 let (file_count, dir_count) = count_children(self.opts, &entry.path);
                 metrics_label.push_str(&format!(" [{}/{} | F/D]", file_count, dir_count));
             }
-            if self.opts.show_size {
+            if self.opts.show_size || (self.opts.bin_flag && !entry.is_dir) {
                 let bytes = measurement.map(|(b, _)| b);
                 metrics_label.push(' ');
                 metrics_label.push_str(&metrics::format_size(bytes));
@@ -1021,14 +1022,18 @@ fn build_level(
     }
     let n = entries.len();
     let mut measurements: Vec<Option<(u64, u64)>> = vec![None; n];
-    if opts.show_size || opts.show_lines || opts.sort_size {
+    if opts.show_size || opts.show_lines || opts.sort_size || opts.bin_flag {
         let want_bytes = opts.show_size || opts.sort_size;
         let want_lines = opts.show_lines;
         for (idx, entry) in entries.iter().enumerate() {
+            let entry_want_bytes = want_bytes || (opts.bin_flag && !entry.is_dir);
             let entry_want_lines =
                 want_lines && (!entry.is_dir || opts.directories_only);
+            if !entry_want_bytes && !entry_want_lines {
+                continue;
+            }
             measurements[idx] =
-                metrics::measure(&entry.path, want_bytes, entry_want_lines);
+                metrics::measure(&entry.path, entry_want_bytes, entry_want_lines);
         }
     }
     let mut order: Vec<usize> = (0..n).collect();
@@ -1135,6 +1140,9 @@ fn collect_entries(
         } else {
             format!("{}/{}", rel_prefix, name)
         };
+        if opts.bin_flag && bin_path_skipped(&rel) {
+            continue;
+        }
         if is_dir {
             let excluded = opts
                 .excluded_dir_globs
@@ -1216,6 +1224,9 @@ fn isolate_has_match(
         } else {
             format!("{}/{}", rel_prefix, name)
         };
+        if opts.bin_flag && bin_path_skipped(&rel) {
+            continue;
+        }
         let is_symlink = fs::symlink_metadata(&path)
             .map(|m| m.file_type().is_symlink())
             .unwrap_or(false);
