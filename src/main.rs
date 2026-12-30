@@ -72,8 +72,9 @@ Listing options
                  Append a bare two-line repository line summary to the
                  view: production, tests, docs and comments with
                  percentages of total lines, then the total. Uses tokei
-                 language/comment counts; docs files count as docs, tests
-                 include path-classified test files/dirs plus inline Rust
+                 language/comment counts; docs files count as docs (with
+                 -af, only .md and .txt docs are counted), tests include
+                 path-classified test files/dirs plus inline Rust
                  #[cfg(test)] modules, and blank lines in code files stay
                  with production/tests. Respects -a, -is, -x*, -mf/-mfd and
                  -af (also with -c). With -j the output is a JSON object

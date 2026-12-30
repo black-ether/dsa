@@ -79,11 +79,12 @@ Notes:
 - `-sum` / `--summary` appends a bare two-line summary (categories
   with percentages, then total) to the view, with percentages of total
   counted lines (tokei-
-  supported files; docs paths/extensions count as docs, test paths and
-  names (including `_tests`/`tests.rs`/`_test` variants and inline Rust
-  `#[cfg(test)] mod ... { ... }` / `mod ...;` items) count as tests, comment
-  lines in code as comments, and remaining non-comment lines including
-  blanks as production/tests). It respects
+  supported files; docs paths/extensions count as docs (when `--auto-filter`
+  is active, `-sum` still includes docs but only `.md` and `.txt` files),
+  test paths and names (including `_tests`/`tests.rs`/`_test` variants and
+  inline Rust `#[cfg(test)] mod ... { ... }` / `mod ...;` items) count as
+  tests, comment lines in code as comments, and remaining non-comment lines
+  including blanks as production/tests). It respects
   the listing filters (`--all`, `--isolate`, `--exclude-*`,
   `--match-file`/`--match-folder`, `--auto-filter`, including with
   `--compact`); display-only flags (`--dirs-only`, `--depth`, `--index`,

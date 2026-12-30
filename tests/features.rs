@@ -555,13 +555,15 @@ fn summary_respects_listing_filters_and_combinations() {
     assert!(matched.contains("total 3\n"), "-mf filter:\n{}", matched);
     assert!(matched.contains("docs 0 (0.0%)"), "-mf docs:\n{}", matched);
 
-    // -af works with or without -c with -sum and excludes node_modules.
+    // -af works with or without -c with -sum, excludes node_modules,
+    // and keeps .md/.txt docs in the docs total.
     for args in [
         vec!["-sum", "-af"],
         vec!["-sum", "-c", "-af"],
     ] {
         let out = summary(&args);
-        assert!(out.contains("total 5\n"), "args {:?}:\n{}", args, out);
+        assert!(out.contains("docs 4 (44.4%)"), "args {:?}:\n{}", args, out);
+        assert!(out.contains("total 9\n"), "args {:?}:\n{}", args, out);
     }
 
     // -d listing is shown before the summary.
@@ -578,6 +580,54 @@ fn summary_respects_listing_filters_and_combinations() {
     assert!(json.contains("\"Total\":5"), "json total:\n{}", json);
     assert!(json.contains("\"Entries\":["), "json entries:\n{}", json);
     assert!(json.contains("main.rs"), "json entries content:\n{}", json);
+}
+
+#[test]
+fn summary_auto_filter_counts_only_md_txt_docs() {
+    let work = TempDir::new("sum-af-docs");
+    let root = &work.0;
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::create_dir_all(root.join("docs")).unwrap();
+    fs::create_dir_all(root.join("fixtures")).unwrap();
+    fs::write(root.join("src/main.rs"), b"fn main() {\n    let x = 1;\n}\n").unwrap();
+    fs::write(root.join("README.md"), b"# Title\n\nDoc\n").unwrap();
+    fs::write(root.join("notes.txt"), b"one\ntwo\n").unwrap();
+    fs::write(root.join("manual.markdown"), b"# Manual\n\nBody\n").unwrap();
+    fs::write(root.join("docs/guide.adoc"), b"= Guide\n\nbody\n").unwrap();
+    fs::write(root.join("fixtures/ignored.md"), b"ignored\n").unwrap();
+
+    let run = |args: &[&str]| -> String {
+        let (code, stdout, stderr) = run_in(root, args);
+        assert_eq!(code, 0, "args {:?} stderr {}", args, String::from_utf8_lossy(&stderr));
+        assert!(stderr.is_empty(), "args {:?} stderr {}", args, String::from_utf8_lossy(&stderr));
+        String::from_utf8(stdout).unwrap()
+    };
+
+    let filtered = run(&["-sum", "-af"]);
+    assert!(
+        filtered.contains("production 3 (37.5%)  tests 0 (0.0%)  docs 5 (62.5%)  comments 0 (0.0%)"),
+        "-af docs should be README.md + notes.txt only:\n{}",
+        filtered
+    );
+    assert!(filtered.contains("total 8\n"), "-af total:\n{}", filtered);
+
+    let all = run(&["-sum"]);
+    assert!(all.contains("total 15\n"), "unfiltered total:\n{}", all);
+    assert!(all.contains("docs 12 (80.0%)"), "unfiltered docs:\n{}", all);
+
+    let excluded_tasks = run(&["-sum", "-af", "-xd", "docs"]);
+    assert!(
+        excluded_tasks.contains("docs 5 (62.5%)"),
+        "-xd should exclude docs directory even with -af:\n{}",
+        excluded_tasks
+    );
+
+    let excluded_md = run(&["-sum", "-af", "-xf", r"\.txt$"]);
+    assert!(
+        excluded_md.contains("docs 3 (50.0%)"),
+        "-xf should still filter txt docs with -af:\n{}",
+        excluded_md
+    );
 }
 
 #[test]

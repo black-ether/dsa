@@ -46,6 +46,15 @@ fn is_doc_path(rel: &str) -> bool {
         || stem.starts_with("code_of_conduct")
 }
 
+fn has_md_txt_extension(rel: &str) -> bool {
+    let lower = ascii_lower(rel);
+    let name = lower.rsplit('/').next().unwrap_or(&lower);
+    match name.rfind('.') {
+        Some(pos) if pos > 0 => matches!(&name[pos + 1..], "md" | "txt"),
+        _ => false,
+    }
+}
+
 fn is_test_dir_name(part: &str) -> bool {
     TEST_DIRS.contains(&part)
         || part.ends_with("_test")
@@ -672,7 +681,9 @@ pub fn compute(
             let stats = report.stats.clone().summarise();
             let lines = stats.lines() as u64;
             if is_doc_path(&rel) {
-                docs += lines;
+                if !opts.auto_filter || has_md_txt_extension(&rel) {
+                    docs += lines;
+                }
                 continue;
             }
             let file_comments = stats.comments as u64;

@@ -125,7 +125,7 @@ pub fn render(
         };
         rel_paths.sort_by(|a, b| fold_cmp(a, b));
         rel_paths = filter_paths(opts, target, rel_paths, matches, git_mode);
-        auto_note = apply_auto_filter(opts, matches, &mut rel_paths);
+        auto_note = apply_auto_filter(opts, matches, &mut rel_paths, false);
         if opts.bin_flag {
             rel_paths.extend(bin_paths);
             rel_paths.sort_by(|a, b| fold_cmp(a, b));
@@ -210,7 +210,7 @@ pub fn selected_paths(opts: &Options, target: &Path, matches: &MatchIndex) -> Ve
     };
     rel_paths.sort_by(|a, b| fold_cmp(a, b));
     rel_paths = filter_paths(opts, target, rel_paths, matches, git_mode);
-    let _ = apply_auto_filter(opts, matches, &mut rel_paths);
+    let _ = apply_auto_filter(opts, matches, &mut rel_paths, true);
     rel_paths
 }
 
@@ -438,6 +438,7 @@ fn apply_auto_filter(
     opts: &Options,
     matches: &MatchIndex,
     rel_paths: &mut Vec<String>,
+    preserve_md_txt_docs: bool,
 ) -> Option<String> {
     if !opts.auto_filter
         || !opts.isolate_patterns.is_empty()
@@ -511,7 +512,10 @@ fn apply_auto_filter(
     for path in rel_paths.iter() {
         let name = path.rsplit('/').next().unwrap_or(path);
         let ext = extension_lower(name);
-        if !only_exts.is_empty() && !only_exts.contains(&ext) {
+        if !only_exts.is_empty()
+            && !only_exts.contains(&ext)
+            && !(preserve_md_txt_docs && (ext == "md" || ext == "txt"))
+        {
             continue;
         }
         let parts: Vec<&str> = path.split('/').collect();
