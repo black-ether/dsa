@@ -10,10 +10,10 @@ task proceeds, finalised before the final answer.
 
 - Created in `tasks/current/` in the repo root.
 - File name: `tasks/current/<type>-<name>-<MMDD-HHmm>.md`
-  - `<type>` = task kind, e.g. `s1`, `fix`, `docs`, `eval`
+  - `<type>` = task kind, e.g. `feat`, `fix`, `docs`, `eval`
   - `<name>` = short kebab-case name for the task
   - date/time = task start, local time of the machine running it
-  - example: `tasks/current/s1-core-listing-1230-1030.md`
+  - example: `tasks/current/feat-core-listing-1230-1030.md`
 - Before the final commit: if the outcome is Done, move the record
   to `tasks/archive/` (same file name) and update the record path
   inside it to the archived location. If Partly Done or Not Done,
@@ -58,4 +58,4 @@ Task-dependent — include when the task touches them, omit otherwise:
 Reply with the outcome, the task record path, and — when the task
 touched git — branch, short hash, and pushed or not. Nothing else.
 
-Example: `Done. main c8db0c0, pushed. C:\Users\ncode\scripts\dsa\tasks\archive\s1-core-listing-1230-1030.md`
+Example: `Done. main c8db0c0, pushed. C:\Users\ncode\scripts\dsa\tasks\archive\feat-core-listing-1230-1030.md`
