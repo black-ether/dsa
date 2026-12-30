@@ -17,7 +17,7 @@ basic-sizes-depth1	s1	basic	-s	-l	1
 basic-lines	s1	basic	--lines
 basic-lines-sizes-depth1	s1	basic	--lines	-s	-l	1
 basic-json-lines-sizes-depth1	s1	basic	-j	--lines	-s	-l	1
-basic-json-lines-dirs-depth1	s1	basic	-j	--lines	-d	-l	1
+basic-json-lines-dirs-depth1	s3	basic	-j	--lines	-d	-l	1
 basic-sort-df-nd	s1	basic	-sp	df,nd
 basic-sort-s	s1	basic	-sp	s
 basic-sort-sd	s1	basic	-sp	sd
@@ -305,3 +305,9 @@ basic-compact-s-depth1	s3	basic	-c	-s	-l	1
 gev-compact-s	s3	gev	-c	-s
 gev-compact-s-lines	s3	gev	-c	-s	--lines
 bins-compact-s-is-bin	s3	bins	-c	-a	-is	bin	-s
+basic-lines-dirs	s3	basic	-d	--lines
+basic-lines-dirs-sizes	s3	basic	-d	--lines	-s
+basic-lines-dirs-depth1	s3	basic	-d	--lines	-l	1
+basic-compact-lines-dirs	s3	basic	-c	-d	--lines
+basic-compact-lines-dirs-sizes	s3	basic	-c	-d	--lines	-s
+gev-lines-dirs	s3	gev	-d	--lines

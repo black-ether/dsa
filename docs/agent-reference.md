@@ -48,7 +48,10 @@ Notes:
   `--lines` are supported in compact mode. Sizes use whole units
   (`800 B`, `1 KB`) matching non-compact `--sizes`; folder sizes are
   recursive. Lines are newline counts like `wc -l`; counts over 3000 are
-  bold white in compact mode.
+  bold white in compact mode. With `--dirs-only`, `--lines` on
+  directories shows the recursive total newline count of all regular
+  files they contain (hidden files inside the directory count; symlinks
+  inside directories are not followed).
 - `--auto-filter` applies only with `--compact`; an explicit `--isolate`
   replaces the auto-filter extension selection.
 - `--isolate bin` selects binaries (`exe`/`dll`/`so`/`dylib`/`bin` plus

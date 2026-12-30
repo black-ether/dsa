@@ -23,13 +23,19 @@ fn measure_inner(
     let mut bytes = if meta.is_dir() { 0 } else { meta.len() };
     let mut lines = 0u64;
     if meta.is_dir() {
-        if !want_bytes {
+        if !want_bytes && !want_lines {
             return Ok((0, 0));
         }
         for entry in fs::read_dir(path)? {
             let child = entry?.path();
-            let (child_bytes, _) = measure_inner(&child, false, true, false)?;
-            bytes += child_bytes;
+            let (child_bytes, child_lines) =
+                measure_inner(&child, false, want_bytes, want_lines)?;
+            if want_bytes {
+                bytes += child_bytes;
+            }
+            if want_lines {
+                lines += child_lines;
+            }
         }
     } else if want_lines && meta.is_file() {
         lines = count_lines(path)?;
@@ -62,4 +68,44 @@ pub fn format_size(bytes: Option<u64>) -> String {
         unit += 1;
     }
     format!("{} {}", amount, UNITS[unit])
+}
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "dsa-metrics-{}-{}-{}",
+            tag,
+            std::process::id(),
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn directory_lines_are_recursive_sums() {
+        let dir = temp_dir("lines");
+        fs::create_dir_all(dir.join("a/sub")).unwrap();
+        fs::create_dir_all(dir.join("b")).unwrap();
+        fs::write(dir.join("root.txt"), b"1\n2\n").unwrap();
+        fs::write(dir.join("a/one.txt"), b"1\n").unwrap();
+        fs::write(dir.join("a/sub/two.txt"), b"1\n2\n3\n").unwrap();
+        fs::write(dir.join("b/zero.txt"), b"no newline").unwrap();
+        assert_eq!(measure(&dir, false, true).map(|(_, l)| l), Some(6));
+        assert_eq!(measure(&dir.join("a"), false, true).map(|(_, l)| l), Some(4));
+        assert_eq!(measure(&dir.join("a/sub"), false, true).map(|(_, l)| l), Some(3));
+        assert_eq!(measure(&dir.join("b"), false, true).map(|(_, l)| l), Some(0));
+        let (bytes, lines) = measure(&dir, true, true).unwrap();
+        assert_eq!(lines, 6);
+        assert_eq!(bytes, 4 + 2 + 6 + 10);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

@@ -45,6 +45,8 @@ Listing options
   -s, --sizes    Show file sizes and recursive folder sizes. In compact
                  mode, adds gray size suffixes instead.
   --lines        Show file newline counts as L<number>, like wc -l.
+                 With -d, directories show the recursive total of their
+                 contained files.
   -sp, --sort KEYS
                  Apply comma-separated sort keys at each level. Name
                  ascending is the default and breaks ties.
@@ -87,8 +89,9 @@ Other options
                  -l LEVEL caps it and hidden levels are summarised.
                  Combine with -s for gray size suffixes (recursive
                  folder sizes, matching -s units), with --lines for
-                 line counts (dark gray, bold white over 3000 lines),
-                 with both to show both, or with -i to number entries
+                 line counts (dark gray, bold white over 3000 lines;
+                 with -d, directories show recursive totals), with
+                 both to show both, or with -i to number entries
                  in display order (collapsed runs and folded tests
                  get no number). Cannot combine with -j, -f or -sp.
   -af, --auto-filter
@@ -849,7 +852,7 @@ impl<'a> Renderer<'a> {
                 metrics_label.push(' ');
                 metrics_label.push_str(&metrics::format_size(bytes));
             }
-            if self.opts.show_lines && !entry.is_dir {
+            if self.opts.show_lines && (!entry.is_dir || self.opts.directories_only) {
                 match measurement.map(|(_, l)| l) {
                     Some(n) => metrics_label.push_str(&format!(" L{}", n)),
                     None => metrics_label.push_str(" L?"),
@@ -948,7 +951,7 @@ impl<'a> Renderer<'a> {
                     None => out.write_all(b",\"Length\":null")?,
                 }
             }
-            if self.opts.show_lines && !entry.is_dir {
+            if self.opts.show_lines && (!entry.is_dir || self.opts.directories_only) {
                 match measurement.map(|(_, l)| l) {
                     Some(n) => write!(out, ",\"Lines\":{}", n)?,
                     None => out.write_all(b",\"Lines\":null")?,
@@ -984,7 +987,10 @@ fn build_level(
         let want_bytes = opts.show_size || opts.sort_size;
         let want_lines = opts.show_lines;
         for (idx, entry) in entries.iter().enumerate() {
-            measurements[idx] = metrics::measure(&entry.path, want_bytes, want_lines);
+            let entry_want_lines =
+                want_lines && (!entry.is_dir || opts.directories_only);
+            measurements[idx] =
+                metrics::measure(&entry.path, want_bytes, entry_want_lines);
         }
     }
     let mut order: Vec<usize> = (0..n).collect();

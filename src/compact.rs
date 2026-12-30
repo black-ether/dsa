@@ -122,6 +122,16 @@ pub fn render(
             }
         }
     }
+    if opts.show_lines && opts.directories_only {
+        for idx in 1..nodes.len() {
+            if !nodes[idx].is_file {
+                let full = target.join(&nodes[idx].path);
+                nodes[idx].lines = metrics::measure(&full, false, true)
+                    .map(|(_, l)| l)
+                    .unwrap_or(0);
+            }
+        }
+    }
     let width = terminal_width();
 
     let root_shown = if has_control(root_name) {
@@ -772,6 +782,21 @@ impl<'a> CompactRenderer<'a> {
                     out,
                     "{}{}{}",
                     self.colors.gray, size_suffix, self.colors.reset
+                )?;
+            }
+            if self.opts.show_lines && self.opts.directories_only {
+                let lines = self.nodes[current].lines;
+                let lines_color = if lines > 3000 {
+                    self.colors.bold_white
+                } else {
+                    self.colors.gray
+                };
+                write!(
+                    out,
+                    "{}{}{}",
+                    lines_color,
+                    format!(" {}L", lines),
+                    self.colors.reset
                 )?;
             }
             writeln!(out)?;

@@ -51,6 +51,7 @@ dsa -l 2                  # two levels
 dsa -c                    # compact whole-repo tree
 dsa -c -af                # compact with auto filter
 dsa -c -s                 # compact with recursive sizes
+dsa -d --lines            # recursive line totals for each directory
 dsa -i -l 1               # numbered entries and shell $aN variables
 dsa --out view.txt -c     # write view to a file, print a receipt
 dsa --version

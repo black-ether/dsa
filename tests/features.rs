@@ -71,6 +71,7 @@ fn version_and_help_cover_s3_surface() {
         !help.contains("Cannot combine with -j, -f, -s or -sp"),
         "help still rejects compact -s"
     );
+    assert!(help.contains("With -d, directories show the recursive total"), "help -d --lines text missing");
     assert!(help.contains("--compact"), "long alias missing");
     assert!(help.contains("--sizes"), "long alias missing");
 }
@@ -102,6 +103,64 @@ fn compact_sizes_and_lines_work_together() {
     let (code, stdout, _) = run_in(&work.0, &["-c", "-d", "-s"]);
     assert_eq!(code, 0);
     assert!(String::from_utf8(stdout).unwrap().contains("sub/ 6 B"));
+}
+
+#[test]
+fn dir_lines_totals_with_dirs_only() {
+    let work = TempDir::new("dir-lines");
+    let root = &work.0;
+    fs::create_dir_all(root.join("alpha/sub")).unwrap();
+    fs::create_dir_all(root.join("beta")).unwrap();
+    fs::create_dir_all(root.join("empty")).unwrap();
+    fs::write(root.join("root.txt"), b"1\n2\n").unwrap();
+    fs::write(root.join("alpha/one.txt"), b"1\n").unwrap();
+    fs::write(root.join("alpha/sub/two.txt"), b"1\n2\n3\n").unwrap();
+    fs::write(root.join("beta/zero.txt"), b"no newline").unwrap();
+
+    let (code, stdout, stderr) = run_in(root, &["-d", "--lines"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("alpha") && text.contains("L4"), "text: {}", text);
+    assert!(text.contains("beta") && text.contains("L0"), "text: {}", text);
+    assert!(text.contains("empty") && text.contains("L0"), "text: {}", text);
+
+    let (code, stdout, stderr) = run_in(root, &["-d", "--lines", "-s", "-l", "1"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("alpha/ 8 B L4"), "text: {}", text);
+    assert!(text.contains("sub 6 B L3"), "text: {}", text);
+    assert!(text.contains("beta/ 10 B L0"), "text: {}", text);
+
+    let (code, stdout, stderr) = run_in(root, &["-j", "-d", "--lines"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let json = String::from_utf8(stdout).unwrap();
+    assert!(json.contains(r#""Name":"alpha""#));
+    assert!(json.contains(r#""IsDirectory":true,"Lines":4"#), "json: {}", json);
+    assert!(json.contains(r#""IsDirectory":true,"Lines":0"#), "json: {}", json);
+
+    let (code, stdout, stderr) = run_in(root, &["-c", "-d", "--lines"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("alpha/ 4L"), "compact text: {}", text);
+    assert!(text.contains("sub/ 3L"), "compact text: {}", text);
+    assert!(text.contains("beta/ 0L"), "compact text: {}", text);
+
+    let (code, stdout, _) = run_in(root, &["-c", "-d", "--lines", "-s"]);
+    assert_eq!(code, 0);
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("alpha/ 8 B 4L"), "compact size+lines: {}", text);
+    assert!(text.contains("sub/ 6 B 3L"), "compact size+lines: {}", text);
+
+    // Without -d, directories stay as before (no line suffixes).
+    let (code, stdout, _) = run_in(root, &["--lines"]);
+    assert_eq!(code, 0);
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("root.txt L2"), "normal lines: {}", text);
+    assert!(!text.contains("alpha L4"), "normal lines should not show dir lines: {}", text);
 }
 
 #[test]
