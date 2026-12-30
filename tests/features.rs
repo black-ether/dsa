@@ -581,6 +581,51 @@ fn summary_respects_listing_filters_and_combinations() {
 }
 
 #[test]
+fn summary_counts_inline_and_path_tests_accurately() {
+    let work = TempDir::new("sum-test-accuracy");
+    let root = &work.0;
+    fs::create_dir_all(root.join("src/app/ipc_integration_tests")).unwrap();
+    fs::create_dir_all(root.join("src/context")).unwrap();
+    fs::write(
+        root.join("src/main.rs"),
+        b"fn main() {\n    let x = 1; // trailing code comment\n}\n\n// production comment\n#[cfg(test)]\nmod tests {\n    // test comment\n    #[test]\n    fn works() {\n        let value = \"// not comment\";\n        assert_eq!(value.len(), 14);\n    }\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/features_tests.rs"),
+        b"fn helper() {\n    let _ = 1;\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/context/tests.rs"),
+        b"fn t() {\n    assert!(true);\n}\n",
+    )
+    .unwrap();
+    fs::write(
+        root.join("src/app/ipc_integration_tests/attach.rs"),
+        b"fn attach() {\n    let _ = 1;\n}\n",
+    )
+    .unwrap();
+    fs::write(root.join("src/test_support.rs"), b"pub fn helper() {}\n").unwrap();
+    fs::write(root.join("src/contest.rs"), b"pub fn contest() {}\n").unwrap();
+    fs::write(root.join("src/latest.rs"), b"pub fn latest() {}\n").unwrap();
+    fs::write(root.join("README.md"), b"# Title\n\nDocs\n").unwrap();
+
+    let (code, stdout, stderr) = run_in(root, &["-sum"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty(), "stderr: {}", String::from_utf8_lossy(&stderr));
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(
+        text.contains(
+            "production 6 (20.7%)  tests 18 (62.1%)  docs 3 (10.3%)  comments 2 (6.9%)"
+        ),
+        "summary mismatch:\n{}",
+        text
+    );
+    assert!(text.contains("total 29\n"), "total mismatch:\n{}", text);
+}
+
+#[test]
 fn summary_flag_reports_categories_and_percentages() {
     let work = TempDir::new("sum");
     let root = &work.0;
