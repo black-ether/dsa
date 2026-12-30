@@ -59,12 +59,18 @@ dsa -bin                  # built binaries (project-aware) with sizes
 dsa -sum                  # production/tests/docs/comments line summary
 dsa -i -l 1               # numbered entries and shell $aN variables
 dsa --out view.txt -c     # write view to a file, print a receipt
+dsa black-ether/repoo     # list a GitHub repo (cloned once into temp/)
+dsa -c -s black-ether/repoo
 dsa --version
 dsa --update
 ```
 
 Every short flag has a long alias (`--compact`, `--auto-filter`,
 `--sizes`, `--lines`, `--index`, `--depth`, ...); see `dsa --help`.
+A target that is not a local directory but looks like a GitHub repository
+(`owner/repo` or a `github.com` URL) is shallow-cloned once into `temp/`
+under the dsa repo (override with `DSA_REPO`) and then behaves exactly
+like a local path for every flag; later runs reuse the existing clone.
 `--update` checks the latest GitHub release and replaces the binary in
 place (on Windows the replacement finishes just after the process exits).
 

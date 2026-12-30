@@ -44,6 +44,7 @@ dsa -bin                           # binaries with sizes and containing folders
 dsa --summary                      # production/tests/docs/comments percentages
 dsa map 0                          # preset from dsa repo dsa.map or project dsa.map
 dsa --source                       # auto-isolate dominant source extension
+dsa -c -s black-ether/repoo        # GitHub owner/repo, cloned once into temp/
 ```
 
 Notes:
@@ -100,6 +101,11 @@ Notes:
   replaces the auto-filter extension selection.
 - `--source` auto-isolates the dominant source extension by tokei line
   share, excluding `.txt` and `.md`; it behaves like `-is "*.EXT"`.
+- A target that is not a local directory but parses as GitHub
+  `owner/repo` or a `github.com` URL is shallow-cloned once into
+  `temp/<owner>/<repo>` under the dsa repo (`DSA_REPO` overrides the
+  repo root) and then listed as a local directory; later runs reuse the
+  cached clone and all flags/combos work unchanged.
 - `dsa map NAME` expands a preset from `dsa.map` (or `.dsa-map`) found in
   the project root or the dsa repo checkout (`~/scripts/dsa/dsa.map`), so
   repo presets work from any directory; a project-local config overrides

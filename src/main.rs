@@ -6,6 +6,7 @@ mod indexvars;
 mod mapconfig;
 mod metrics;
 mod project;
+mod remote;
 mod summary;
 mod update;
 mod util;
@@ -33,6 +34,9 @@ const HELP: &str = concat!(
   dsa map NAME [PATH]
 
 List a directory as a tree. PATH defaults to the current directory.
+A PATH that is not a local directory but looks like a GitHub repository
+(OWNER/REPO or a github.com URL) is cloned once into temp/ under the dsa
+repo and then listed like a local directory; later runs reuse that clone.
 
 Listing options
   -a, --all      Include dot-prefixed entries.
@@ -375,8 +379,27 @@ fn run() -> i32 {
     let canonical = match fs::canonicalize(&target_path) {
         Ok(p) => p,
         Err(_) => {
-            eprintln!("dsa: cannot list directory {}", bash_quote(&target_raw));
-            return 1;
+            if let Some(spec) = remote::parse_github(&target_raw) {
+                match remote::ensure_repo(&spec) {
+                    Ok(cache_path) => match fs::canonicalize(&cache_path) {
+                        Ok(p) => p,
+                        Err(_) => {
+                            eprintln!(
+                                "dsa: cannot list directory {}",
+                                bash_quote(&target_raw)
+                            );
+                            return 1;
+                        }
+                    },
+                    Err(err) => {
+                        eprintln!("dsa: {}", err);
+                        return 1;
+                    }
+                }
+            } else {
+                eprintln!("dsa: cannot list directory {}", bash_quote(&target_raw));
+                return 1;
+            }
         }
     };
     match fs::metadata(&canonical) {

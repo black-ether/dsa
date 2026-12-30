@@ -1083,3 +1083,49 @@ fn source_flag_auto_isolates_dominant_source_extension() {
     let text = String::from_utf8(stdout).unwrap();
     assert!(text.contains("app.go") || text.contains("main.rs"), "source should still isolate:\n{}", text);
 }
+
+#[test]
+fn github_shorthand_reuses_cached_clone_like_local_path() {
+    let work = TempDir::new("remote-cache");
+    let repo = work.0.join("temp/black-ether/repoo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::write(repo.join("src/main.rs"), b"fn main() {\n}\n").unwrap();
+    fs::write(repo.join("README.md"), b"# repoo\n").unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_dsa"))
+        .args(["-c", "-s", "black-ether/repoo"])
+        .current_dir(&work.0)
+        .env("DSA_REPO", &work.0)
+        .env("NO_COLOR", "1")
+        .env("COLUMNS", "100")
+        .env("LC_ALL", "C.UTF-8")
+        .env("TERM", "dumb")
+        .output()
+        .expect("run dsa");
+    assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+    assert!(out.stderr.is_empty());
+    let text = String::from_utf8(out.stdout).unwrap();
+    assert!(text.contains("repoo/"), "root name: {}", text);
+    assert!(text.contains("main.rs"), "repo file listed: {}", text);
+    assert!(text.contains("README.md"), "repo file listed: {}", text);
+    assert!(!work.0.join("temp").join("ignored").exists());
+}
+
+#[test]
+fn github_shorthand_errors_when_clone_cannot_be_created() {
+    let work = TempDir::new("remote-error");
+    let blocker = work.0.join("temp/black-ether");
+    fs::create_dir_all(&blocker).unwrap();
+    fs::write(blocker.join("repoo"), b"not a directory").unwrap();
+    let out = Command::new(env!("CARGO_BIN_EXE_dsa"))
+        .args(["black-ether/repoo"])
+        .current_dir(&work.0)
+        .env("DSA_REPO", &work.0)
+        .env("NO_COLOR", "1")
+        .output()
+        .expect("run dsa");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let err = String::from_utf8_lossy(&out.stderr);
+    assert!(err.starts_with("dsa: could not clone github.com/black-ether/repoo"), "stderr: {}", err);
+}
