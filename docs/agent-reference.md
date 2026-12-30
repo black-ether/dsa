@@ -72,17 +72,19 @@ Notes:
   recursive folder sizes too. With `--lines`, binary files (and build
   cache artifacts) are excluded from line counts; binary rows show only
   their size.
-- `-sum` / `--summary` prints line totals for production code, tests,
-  docs and comments with percentages of total counted lines (tokei-
+- `-sum` / `--summary` appends line totals for production code, tests,
+  docs and comments to the view, with percentages of total counted lines (tokei-
   supported files; docs paths/extensions count as docs, test paths and
   names as tests, comment lines in code as comments, and remaining
   non-comment lines including blanks as production/tests). It respects
   the listing filters (`--all`, `--isolate`, `--exclude-*`,
   `--match-file`/`--match-folder`, `--auto-filter`, including with
   `--compact`); display-only flags (`--dirs-only`, `--depth`, `--index`,
-  `--folder-counts`, `--sizes`, `--lines`, `--sort`) do not change the
-  repo totals. It respects tokei's `.gitignore`/hidden defaults unless
-  `--all` is given; `.git` is always skipped.
+  `--folder-counts`, `--sizes`, `--lines`, `--sort`) still shape the tree
+  shown before the summary but do not change the repo totals themselves.
+  With `--json`, the output is a JSON object with `Summary` and `Entries`.
+  It respects tokei's `.gitignore`/hidden defaults unless `--all` is
+  given; `.git` is always skipped.
 - `--auto-filter` applies only with `--compact`; an explicit `--isolate`
   replaces the auto-filter extension selection.
 - `--isolate bin` selects binaries (`exe`/`dll`/`so`/`dylib`/`bin` plus

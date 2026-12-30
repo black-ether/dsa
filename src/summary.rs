@@ -85,12 +85,19 @@ fn percent(part: u64, total: u64) -> f64 {
     }
 }
 
-pub fn render(
+pub struct SummaryStats {
+    pub production: u64,
+    pub tests: u64,
+    pub docs: u64,
+    pub comments: u64,
+    pub total: u64,
+}
+
+pub fn compute(
     opts: &Options,
     canonical: &Path,
     matches: &MatchIndex,
-    out: &mut dyn Write,
-) -> io::Result<()> {
+) -> SummaryStats {
     let config = Config {
         hidden: Some(opts.show_hidden),
         no_ignore: Some(opts.show_hidden),
@@ -149,6 +156,38 @@ pub fn render(
         }
     }
     let total = production + tests + docs + comments;
+    SummaryStats {
+        production,
+        tests,
+        docs,
+        comments,
+        total,
+    }
+}
+
+pub fn write_json(stats: &SummaryStats, out: &mut dyn Write) -> io::Result<()> {
+    write!(
+        out,
+        "{{\"Production\":{},\"ProductionPercent\":{:.1},\"Tests\":{},\"TestsPercent\":{:.1},\"Docs\":{},\"DocsPercent\":{:.1},\"Comments\":{},\"CommentsPercent\":{:.1},\"Total\":{}}}",
+        stats.production,
+        percent(stats.production, stats.total),
+        stats.tests,
+        percent(stats.tests, stats.total),
+        stats.docs,
+        percent(stats.docs, stats.total),
+        stats.comments,
+        percent(stats.comments, stats.total),
+        stats.total
+    )
+}
+
+pub fn render(
+    opts: &Options,
+    canonical: &Path,
+    matches: &MatchIndex,
+    out: &mut dyn Write,
+) -> io::Result<()> {
+    let stats = compute(opts, canonical, matches);
     let root_name = canonical
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
@@ -163,31 +202,31 @@ pub fn render(
         out,
         "  {:<11}{:>9} lines ({:>5.1}%)",
         "production",
-        production,
-        percent(production, total)
+        stats.production,
+        percent(stats.production, stats.total)
     )?;
     writeln!(
         out,
         "  {:<11}{:>9} lines ({:>5.1}%)",
         "tests",
-        tests,
-        percent(tests, total)
+        stats.tests,
+        percent(stats.tests, stats.total)
     )?;
     writeln!(
         out,
         "  {:<11}{:>9} lines ({:>5.1}%)",
         "docs",
-        docs,
-        percent(docs, total)
+        stats.docs,
+        percent(stats.docs, stats.total)
     )?;
     writeln!(
         out,
         "  {:<11}{:>9} lines ({:>5.1}%)",
         "comments",
-        comments,
-        percent(comments, total)
+        stats.comments,
+        percent(stats.comments, stats.total)
     )?;
-    writeln!(out, "  {:<11}{:>9} lines", "total", total)?;
+    writeln!(out, "  {:<11}{:>9} lines", "total", stats.total)?;
     Ok(())
 }
 

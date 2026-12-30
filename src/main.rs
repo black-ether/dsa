@@ -61,14 +61,14 @@ Listing options
                  binary files are excluded from line counts (only their
                  size is shown). Add -s for folder sizes.
   -sum, --sum, --summary
-                 Print a repository line summary: production code,
-                 tests, docs and comments with percentages of total
+                 Append a repository line summary to the view: production
+                 code, tests, docs and comments with percentages of total
                  lines. Uses tokei language/comment counts; docs files
                  count as docs, test files as tests, and blank lines in
                  code files stay with production/tests; total is the sum
                  of the four categories. Respects -a, -is, -x*,
-                 -mf/-mfd and -af (also with -c); display-only flags are
-                 ignored.
+                 -mf/-mfd and -af (also with -c). With -j the output is a
+                 JSON object with Summary and Entries.
   -sp, --sort KEYS
                  Apply comma-separated sort keys at each level. Name
                  ascending is the default and breaks ties.
@@ -310,15 +310,13 @@ fn run() -> i32 {
         opts.depth = u32::MAX;
     }
     if opts.compact {
-        if !opts.summary {
-            if opts.show_json {
-                eprintln!("dsa: -c cannot combine with -j");
-                return 2;
-            }
-            if opts.show_counts || !opts.sort_keys.is_empty() {
-                eprintln!("dsa: -c is a clean tree, directories first; use --lines for line counts");
-                return 2;
-            }
+        if opts.show_json {
+            eprintln!("dsa: -c cannot combine with -j");
+            return 2;
+        }
+        if opts.show_counts || !opts.sort_keys.is_empty() {
+            eprintln!("dsa: -c is a clean tree, directories first; use --lines for line counts");
+            return 2;
         }
     } else if opts.auto_filter && !opts.summary {
         eprintln!("dsa: -af only applies with -c");
@@ -406,13 +404,12 @@ fn render_listing(
     matches: &MatchIndex,
     out: &mut dyn Write,
 ) -> io::Result<(u64, Vec<String>)> {
-    if opts.summary {
-        summary::render(opts, canonical, matches, out)?;
-        return Ok((0, Vec::new()));
-    }
     if opts.compact {
         let root = root_name_of(canonical);
         let result = compact::render(opts, colors, canonical, &root, matches, out)?;
+        if opts.summary {
+            summary::render(opts, canonical, matches, out)?;
+        }
         Ok((result.entries, result.indexed))
     } else if opts.show_json {
         let mut renderer = Renderer {
@@ -424,9 +421,18 @@ fn render_listing(
             indexed: Vec::new(),
             matches,
         };
-        out.write_all(b"[")?;
-        renderer.render_json_tree(canonical, "", opts.depth, out)?;
-        out.write_all(b"]\n")?;
+        if opts.summary {
+            let stats = summary::compute(opts, canonical, matches);
+            out.write_all(b"{\"Summary\":")?;
+            summary::write_json(&stats, out)?;
+            out.write_all(b",\"Entries\":[")?;
+            renderer.render_json_tree(canonical, "", opts.depth, out)?;
+            out.write_all(b"]}\n")?;
+        } else {
+            out.write_all(b"[")?;
+            renderer.render_json_tree(canonical, "", opts.depth, out)?;
+            out.write_all(b"]\n")?;
+        }
         Ok((renderer.entries, renderer.indexed))
     } else {
         let mut renderer = Renderer {
@@ -451,6 +457,9 @@ fn render_listing(
         renderer.render_text_tree(canonical, "", "", opts.depth, out)?;
         if opts.depth == 0 {
             out.write_all(b"\n")?;
+        }
+        if opts.summary {
+            summary::render(opts, canonical, matches, out)?;
         }
         Ok((renderer.entries, renderer.indexed))
     }

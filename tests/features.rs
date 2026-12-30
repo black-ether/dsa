@@ -422,11 +422,25 @@ fn summary_respects_listing_filters_and_combinations() {
     for args in [
         vec!["-sum", "-af"],
         vec!["-sum", "-c", "-af"],
-        vec!["-sum", "-c", "-j", "-is", "*.rs"],
     ] {
         let out = summary(&args);
         assert!(out.contains("5 lines"), "args {:?}:\n{}", args, out);
     }
+
+    // -d listing is shown before the summary.
+    let dirs = summary(&["-d", "-sum"]);
+    assert!(dirs.contains("src"), "-d listing missing dirs:\n{}", dirs);
+    assert!(dirs.contains("tests"), "-d listing missing dirs:\n{}", dirs);
+    assert!(dirs.contains("Summary:"), "summary missing:\n{}", dirs);
+    assert!(dirs.contains("10 lines"), "summary total missing:\n{}", dirs);
+
+    // -j -sum outputs valid JSON with Summary and Entries.
+    let json = summary(&["-j", "-sum", "-l", "2", "-is", "*.rs"]);
+    assert!(json.starts_with("{\"Summary\":{" ), "json shape:\n{}", json);
+    assert!(json.contains("\"Production\":2"), "json production:\n{}", json);
+    assert!(json.contains("\"Total\":5"), "json total:\n{}", json);
+    assert!(json.contains("\"Entries\":["), "json entries:\n{}", json);
+    assert!(json.contains("main.rs"), "json entries content:\n{}", json);
 }
 
 #[test]
@@ -475,7 +489,7 @@ fn summary_flag_reports_categories_and_percentages() {
     assert_eq!(code3, 0);
     assert!(stderr3.is_empty());
     assert_eq!(fs::read_to_string(&out_file).unwrap(), text);
-    assert!(String::from_utf8(receipt).unwrap().contains("0 entries"));
+    assert!(String::from_utf8(receipt).unwrap().contains("4 entries"));
 }
 
 #[test]
