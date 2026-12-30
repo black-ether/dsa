@@ -64,9 +64,10 @@ Listing options
                  intermediates (Cargo target build/deps, __pycache__/
                  .pyc/rlib/pdb, node_modules). Detects executable/shared
                  binary extensions plus ELF, Mach-O, PE and wasm magic
-                 bytes on every platform; searches all depths unless -l
-                 caps it. With --lines, binary files are excluded from
-                 line counts (only their size is shown). Add -s for
+                 bytes on every platform; always searches all depths and
+                 ignores -l for binaries. With --lines, binary files are
+                 excluded from line counts (only their size is shown).
+                 Add -s for
                  folder sizes.
   -sum, --sum, --summary
                  Append a bare two-line repository line summary to the
@@ -425,15 +426,7 @@ fn render_listing(
 ) -> io::Result<(u64, Vec<String>)> {
     let bin_only = opts.bin_flag && !bin_other_filters(opts);
     let normal_root_depth = if bin_only { None } else { Some(opts.depth) };
-    let bin_root_depth = if opts.bin_flag {
-        if opts.depth_given {
-            opts.depth
-        } else {
-            u32::MAX
-        }
-    } else {
-        0
-    };
+    let bin_root_depth = if opts.bin_flag { u32::MAX } else { 0 };
     if opts.compact {
         let root = root_name_of(canonical);
         let result = compact::render(opts, colors, canonical, &root, matches, out)?;

@@ -164,6 +164,18 @@ pub fn render(
             }
         }
     }
+    let mut subtree_has_bin = vec![false; nodes.len()];
+    for idx in (0..nodes.len()).rev() {
+        let has = if nodes[idx].is_file {
+            nodes[idx].is_binary
+        } else {
+            nodes[idx]
+                .children
+                .iter()
+                .any(|&child| subtree_has_bin[child])
+        };
+        subtree_has_bin[idx] = has;
+    }
     let width = terminal_width();
 
     let root_shown = if has_control(root_name) {
@@ -184,11 +196,12 @@ pub fn render(
         base: posix_display(target),
         width,
         nodes,
+        subtree_has_bin,
         index_count: 0,
         entries: 0,
         indexed: Vec::new(),
     };
-    renderer.render_node(0, "", 0, out)?;
+    renderer.render_node(0, "", 0, false, out)?;
     if let Some(note) = auto_note {
         write!(out, "{}{}{}\n", colors.gray, note, colors.reset)?;
     }
@@ -734,6 +747,7 @@ struct CompactRenderer<'a> {
     base: String,
     width: i64,
     nodes: Vec<Node>,
+    subtree_has_bin: Vec<bool>,
     index_count: u64,
     entries: u64,
     indexed: Vec<String>,
@@ -782,6 +796,7 @@ impl<'a> CompactRenderer<'a> {
         node_id: usize,
         prefix: &str,
         level: i64,
+        binary_focus: bool,
         out: &mut dyn Write,
     ) -> io::Result<()> {
         let children = self.nodes[node_id].children.clone();
@@ -793,6 +808,10 @@ impl<'a> CompactRenderer<'a> {
             } else {
                 dirs.push(id);
             }
+        }
+        if binary_focus {
+            dirs.retain(|&id| self.subtree_has_bin[id]);
+            files.retain(|&id| self.nodes[id].is_binary);
         }
         if self.opts.directories_only {
             if self.opts.bin_flag {
@@ -938,11 +957,20 @@ impl<'a> CompactRenderer<'a> {
             }
             writeln!(out)?;
             self.entries += 1;
-            if depth_cap >= 0 && level >= depth_cap {
+            if depth_cap >= 0 && level >= depth_cap && !binary_focus {
                 let mut hidden_dirs = 0u64;
                 let mut hidden_files = 0u64;
                 let mut all_chains = true;
+                let mut binary_kids = Vec::new();
                 for &kid in &kids {
+                    if self.opts.bin_flag
+                        && !self.nodes[kid].is_file
+                        && self.subtree_has_bin[kid]
+                    {
+                        binary_kids.push(kid);
+                        all_chains = false;
+                        continue;
+                    }
                     if self.nodes[kid].is_file {
                         hidden_files += 1;
                         all_chains = false;
@@ -966,9 +994,13 @@ impl<'a> CompactRenderer<'a> {
                         }
                     }
                 }
+                for kid in binary_kids {
+                    let child_prefix = format!("{}{}", prefix, continuation);
+                    self.render_node(kid, &child_prefix, level + 1, true, out)?;
+                }
                 if all_chains && !kids.is_empty() {
                     let child_prefix = format!("{}{}", prefix, continuation);
-                    self.render_node(current, &child_prefix, level + 1, out)?;
+                    self.render_node(current, &child_prefix, level + 1, binary_focus, out)?;
                 } else if hidden_dirs > 0 || hidden_files > 0 {
                     let mut parts = String::new();
                     if hidden_dirs == 1 {
@@ -999,7 +1031,7 @@ impl<'a> CompactRenderer<'a> {
                 }
             } else {
                 let child_prefix = format!("{}{}", prefix, continuation);
-                self.render_node(current, &child_prefix, level + 1, out)?;
+                self.render_node(current, &child_prefix, level + 1, binary_focus, out)?;
             }
         }
         if !files.is_empty() {

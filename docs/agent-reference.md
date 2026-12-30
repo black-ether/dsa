@@ -60,7 +60,8 @@ Notes:
   filters (`--isolate`, `--auto-filter`, `--match-file`/`--match-folder`,
   exclusions) or `--dirs-only` the binaries bypass those filters and are
   added to the filtered view, with size still shown alongside
-  `--lines`/`--sizes`.
+  `--lines`/`--sizes`. `-l`/`--depth` never hides binaries: `-bin`
+  ignores the depth limit and always searches all depths.
   Detection uses executable/shared-library extensions and magic bytes
   (ELF, Mach-O, PE, WebAssembly) on Linux, macOS and Windows. The project
   type is chosen by the dominant tokei language line share: Rust searches

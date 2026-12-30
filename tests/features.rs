@@ -263,7 +263,44 @@ fn bin_flag_shows_cross_platform_binaries_and_folders() {
     let (code, stdout, _) = run_in(root, &["-bin", "-l", "1"]);
     assert_eq!(code, 0);
     let limited = String::from_utf8(stdout).unwrap();
-    assert!(!limited.contains("macapp"), "-l 1 should cap depth: {}", limited);
+    for expected in [
+        "tool 12 B",
+        "macapp 8 B",
+        "gev.exe 6 B",
+        "build/",
+        "release/",
+    ] {
+        assert!(
+            limited.contains(expected),
+            "-bin -l 1 should ignore depth for {:?}: \n{}",
+            expected,
+            limited
+        );
+    }
+
+    let (code, stdout, _) = run_in(root, &["-c", "-bin", "-l", "1"]);
+    assert_eq!(code, 0);
+    let limited_compact = String::from_utf8(stdout).unwrap();
+    assert!(
+        limited_compact.contains("deep/nested/macapp 8 B"),
+        "-c -bin -l 1 hid deep binary: {}",
+        limited_compact
+    );
+
+    let (code, stdout, _) = run_in(root, &["-j", "-bin", "-l", "1"]);
+    assert_eq!(code, 0);
+    let limited_json = String::from_utf8(stdout).unwrap();
+    assert!(
+        limited_json.contains("\"macapp\""),
+        "-j -bin -l 1 hid deep binary: {}",
+        limited_json
+    );
+
+    let (code, stdout, _) = run_in(root, &["-bin", "-is", "*.txt", "-l", "0"]);
+    assert_eq!(code, 0);
+    let mixed = String::from_utf8(stdout).unwrap();
+    assert!(mixed.contains("macapp 8 B"), "-bin -is -l 0 hid binary: {}", mixed);
+    assert!(!mixed.contains("readme.txt"), "-is -l 0 ignored depth: {}", mixed);
 
     let empty_work = TempDir::new("bin-none");
     fs::create_dir_all(empty_work.0.join("src")).unwrap();
