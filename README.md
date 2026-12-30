@@ -83,6 +83,11 @@ one `map NAME: ARGS` line each, e.g.
 share (ignoring `.txt` and `.md`), like `-is "*.rs"` on a Rust repo.
 Without a config file, `map 0` uses `-bin --lines -d -c -af -sum -xd archive,fixtures`.
 
+The sourced wrappers also define `dsaup`, which runs
+`cargo build --release` in the local `dsa` checkout and copies the fresh
+binary over the installed one (saving the previous binary as `.bak`).
+Set `DSA_REPO` or `DSA_INSTALL_DIR` to override the checkout/install paths.
+
 Colours come from `~/.config/powerpath-bash/colors.conf`; `NO_COLOR=1`
 disables them. JSON, redirected output and `--out` files are plain.
 

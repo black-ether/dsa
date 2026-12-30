@@ -136,6 +136,10 @@ rm "$a3"
   clears all of them. Plain listings without `-i` leave `$aN` alone.
 - Binary discovery looks beside the wrapper first, then on `PATH`; a
   missing binary is a clear stderr error with exit code 127.
+- The wrappers also define `dsaup`: it builds `target/release` from the
+  local checkout (`DSA_REPO`, default `~/scripts/dsa`) and installs the
+  binary over `DSA_INSTALL_DIR` / the default install directory, keeping
+  the previous binary as `.bak`.
 - Wrapper protocol (internal): `--index-vars-file=FILE --shell=bash|powershell`
   writes the full new `$aN` set and `_asd_index_var_count` to `FILE`
   (even for an empty listing, with count 0); stdout stays the clean view.

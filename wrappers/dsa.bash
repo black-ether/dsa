@@ -94,3 +94,29 @@ dsa() {
     rm -f -- "$tmp" 2>/dev/null || :
     return "$status"
 }
+
+dsaup() {
+    local repo=${DSA_REPO:-"$HOME/scripts/dsa"}
+    local dest_dir=${DSA_INSTALL_DIR:-"$HOME/AppData/Local/dsa/bin"}
+    local manifest="$repo/Cargo.toml"
+    local built="$repo/target/release/dsa.exe"
+    local dest="$dest_dir/dsa.exe"
+    if [[ ! -f $manifest ]]; then
+        printf 'dsaup: repo not found at %s (set DSA_REPO)\n' "$repo" >&2
+        return 1
+    fi
+    cargo build --release --manifest-path "$manifest" || return $?
+    if [[ ! -f $built && -f "$repo/target/release/dsa" ]]; then
+        built="$repo/target/release/dsa"
+    fi
+    if [[ ! -f $built ]]; then
+        printf 'dsaup: built binary not found in %s/target/release\n' "$repo" >&2
+        return 1
+    fi
+    mkdir -p -- "$dest_dir" || return $?
+    if [[ -f $dest ]]; then
+        cp -- "$dest" "$dest.bak" || return $?
+    fi
+    cp -- "$built" "$dest" || return $?
+    "$dest" --version
+}

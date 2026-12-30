@@ -92,3 +92,38 @@ function global:dsa {
     Remove-Item -LiteralPath $tmp -Force -ErrorAction SilentlyContinue
     $global:LASTEXITCODE = $code
 }
+
+function global:dsaup {
+    $repo = if ($env:DSA_REPO) { $env:DSA_REPO } else { Join-Path $HOME 'scripts\dsa' }
+    $destDir = if ($env:DSA_INSTALL_DIR) { $env:DSA_INSTALL_DIR } else { Join-Path $env:LOCALAPPDATA 'dsa\bin' }
+    $manifest = Join-Path $repo 'Cargo.toml'
+    if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) {
+        [Console]::Error.WriteLine("dsaup: repo not found at $repo (set DSA_REPO)")
+        $global:LASTEXITCODE = 1
+        return
+    }
+    & cargo build --release --manifest-path $manifest
+    if ($LASTEXITCODE -ne 0) { return }
+    $built = Join-Path $repo 'target\release\dsa.exe'
+    if (-not (Test-Path -LiteralPath $built -PathType Leaf)) {
+        $built = Join-Path $repo 'target\release\dsa'
+    }
+    if (-not (Test-Path -LiteralPath $built -PathType Leaf)) {
+        [Console]::Error.WriteLine("dsaup: built binary not found in $repo\target\release")
+        $global:LASTEXITCODE = 1
+        return
+    }
+    try {
+        New-Item -ItemType Directory -Path $destDir -Force | Out-Null
+        $dest = Join-Path $destDir 'dsa.exe'
+        if (Test-Path -LiteralPath $dest -PathType Leaf) {
+            Copy-Item -LiteralPath $dest -Destination "$dest.bak" -Force -ErrorAction Stop
+        }
+        Copy-Item -LiteralPath $built -Destination $dest -Force -ErrorAction Stop
+    } catch {
+        [Console]::Error.WriteLine("dsaup: failed to update binary: $_")
+        $global:LASTEXITCODE = 1
+        return
+    }
+    & $dest --version
+}
