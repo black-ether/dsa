@@ -50,7 +50,9 @@ dsa                       # immediate entries
 dsa -l 2                  # two levels
 dsa -c                    # compact whole-repo tree
 dsa -c -af                # compact with auto filter
-dsa map 0                 # preset project map (-bin --lines -d -c -af -sum -xd archive)
+dsa map 0                 # preset map from .dsa-map in project root (built-in map 0)
+dsa map 1                 # uses map 1 from .dsa-map (with --source)
+dsa --source              # auto-isolate the repo's dominant source extension
 dsa -c -s                 # compact with recursive sizes
 dsa -d --lines            # recursive line totals for each directory
 dsa -bin                  # built binaries (project-aware) with sizes
@@ -73,6 +75,13 @@ error instead of falling back to any shell implementation. `-i` writes
 index variables through a temporary file (`--index-vars-file` /
 `--shell`), updates `$a1`, `$a2`, ... and unsets stale tail variables
 after a shorter or empty listing. Other invocations leave `$aN` alone.
+
+Map presets live in `.dsa-map` (or `dsa.map`) in the project root:
+one `map NAME: ARGS` line each, e.g.
+`map 1: -bin --lines -c -af -sum -xd "archive,fixtures" --source`.
+`--source` auto-isolates the dominant source extension by tokei line
+share (ignoring `.txt` and `.md`), like `-is "*.rs"` on a Rust repo.
+Without a config file, `map 0` uses `-bin --lines -d -c -af -sum -xd archive,fixtures`.
 
 Colours come from `~/.config/powerpath-bash/colors.conf`; `NO_COLOR=1`
 disables them. JSON, redirected output and `--out` files are plain.

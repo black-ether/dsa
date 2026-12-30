@@ -1639,6 +1639,7 @@ mod tests {
             auto_filter: false,
             depth_given: false,
             isolate_patterns: Vec::new(),
+            source: false,
             match_specs: Vec::new(),
             target: ".".to_string(),
             out_file: None,

@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::path::Path;
 
 use tokei::{Config, Languages};
@@ -35,6 +36,51 @@ pub fn detect_bin_scope(root: &Path, show_hidden: bool) -> Option<BinScope> {
     let (language, _) = best?;
     let dirs = dirs_for_language(language)?;
     Some(BinScope { language, dirs })
+}
+
+
+const SOURCE_EXTS: &[&str] = &[
+    "go", "py", "pyi", "js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts", "rs", "rb",
+    "c", "h", "cc", "cpp", "cxx", "hpp", "hh", "java", "swift", "dart", "sh", "bash",
+    "zsh", "fish", "bats", "kt", "kts", "cs", "php", "lua", "scala", "sc", "ex", "exs",
+    "erl", "hrl", "hs", "ml", "mli", "clj", "cljs", "cljc", "fs", "fsx", "groovy",
+    "gradle", "pl", "pm", "r", "jl", "zig", "nim", "v", "sol", "cue", "m", "mm", "asm",
+    "s", "vue", "svelte", "sql",
+];
+
+/// Pick the source extension with the largest tokei line share, ignoring
+/// .txt and .md documentation files.
+pub fn detect_source_ext(root: &Path, show_hidden: bool) -> Option<String> {
+    let config = Config {
+        hidden: Some(show_hidden),
+        no_ignore: Some(show_hidden),
+        ..Config::default()
+    };
+    let mut languages = Languages::new();
+    languages.get_statistics(&[root], &[".git"], &config);
+    let mut lines_by_ext: HashMap<String, u64> = HashMap::new();
+    for language in languages.values() {
+        for report in &language.reports {
+            let ext = report
+                .name
+                .extension()
+                .and_then(|e| e.to_str())
+                .map(|e| e.to_ascii_lowercase())
+                .unwrap_or_default();
+            if ext.is_empty() || ext == "txt" || ext == "md" || !SOURCE_EXTS.contains(&ext.as_str()) {
+                continue;
+            }
+            let lines = report.stats.summarise().lines() as u64;
+            if lines == 0 {
+                continue;
+            }
+            *lines_by_ext.entry(ext).or_insert(0) += lines;
+        }
+    }
+    lines_by_ext
+        .into_iter()
+        .max_by(|a, b| a.1.cmp(&b.1).then_with(|| b.0.cmp(&a.0)))
+        .map(|(ext, _)| ext)
 }
 
 fn dirs_for_language(language: &str) -> Option<&'static [&'static str]> {
@@ -145,5 +191,21 @@ mod tests {
         fs::write(empty.join("notes.md"), "# notes\n").unwrap();
         assert!(detect_bin_scope(&empty, false).is_none());
         let _ = fs::remove_dir_all(&empty);
+    }
+
+    #[test]
+    fn source_extension_uses_highest_source_line_share_excluding_md_txt() {
+        let dir = temp_dir("source-ext");
+        fs::create_dir_all(dir.join("src")).unwrap();
+        fs::write(dir.join("src/main.rs"), "fn main() {}\n").unwrap();
+        fs::write(
+            dir.join("src/app.go"),
+            "package main\nfunc main() {}\nfunc a() {}\nfunc b() {}\n",
+        )
+        .unwrap();
+        fs::write(dir.join("README.md"), "# title\n".repeat(100)).unwrap();
+        fs::write(dir.join("notes.txt"), "note\n".repeat(100)).unwrap();
+        assert_eq!(detect_source_ext(&dir, false).as_deref(), Some("go"));
+        let _ = fs::remove_dir_all(&dir);
     }
 }

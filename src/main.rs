@@ -3,6 +3,7 @@ mod compact;
 mod filter;
 mod glob;
 mod indexvars;
+mod mapconfig;
 mod metrics;
 mod project;
 mod summary;
@@ -29,7 +30,7 @@ const HELP: &str = concat!(
     r#"Usage
   dsa [OPTIONS] [PATH]
   dsa [OPTIONS] -- PATH
-  dsa map 0 [PATH]
+  dsa map NAME [PATH]
 
 List a directory as a tree. PATH defaults to the current directory.
 
@@ -137,6 +138,9 @@ Other options
                  directories, keeps the top code extensions plus
                  recognised source extensions, and drops bulk binary
                  assets. An explicit -is replaces the extension part.
+  --source       Auto-isolate the dominant source-code extension in the
+                 repository by tokei line share, excluding .txt and .md.
+                 Behaves like -is '*.EXT' for the detected extension.
   -is, --isolate PATTERN
                  Show only entries whose name matches PATTERN, e.g.
                  -is '*.md' (quote it), -is .md, or -is md, plus the
@@ -168,8 +172,10 @@ Other options
   --shell MODE   Shell syntax for --index-vars-file: bash or powershell.
   -h, --help     Show this help.
   --update       Update dsa from the latest release.
-  map 0          Preset map view, equivalent to
-                 -bin --lines -d -c -af -sum -xd archive.
+  map NAME       Apply a preset from .dsa-map in the project root, or the
+                 built-in map 0 (-bin --lines -d -c -af -sum
+                 -xd archive,fixtures). Config lines look like:
+                 map 1: -bin --lines -c -af -sum -xd "archive,fixtures" --source
   --             Treat subsequent arguments as literal paths.
 
 Set NO_COLOR=1 for plain terminal output. JSON and redirected output
@@ -220,6 +226,7 @@ struct Options {
     auto_filter: bool,
     depth_given: bool,
     isolate_patterns: Vec<IsolatePattern>,
+    source: bool,
     match_specs: Vec<MatchSpec>,
     target: String,
     out_file: Option<String>,
@@ -284,16 +291,53 @@ fn run() -> i32 {
     let mut args: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
     if args.first().and_then(|a| a.to_str()) == Some("map") {
         let map_arg = args.get(1).map(|a| a.to_string_lossy().into_owned());
-        let preset: &[&str] = match map_arg.as_deref() {
-            Some("0") => &["-bin", "--lines", "-d", "-c", "-af", "-sum", "-xd", "archive"],
-            Some(other) => {
-                eprintln!("dsa: unknown map {} (expected 0)", bash_quote(other));
+        let Some(name) = map_arg else {
+            eprintln!("dsa: map expects a preset name, e.g. map 0");
+            return 2;
+        };
+        let load_at = |start: &Path| -> Result<Option<mapconfig::MapConfig>, String> {
+            mapconfig::load_near(start)
+        };
+        let cwd = env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
+        let mut config = match load_at(&cwd) {
+            Ok(Some(cfg)) => Some(cfg),
+            Ok(None) => None,
+            Err(err) => {
+                eprintln!("dsa: map config: {}", err);
                 return 2;
             }
-            None => {
-                eprintln!("dsa: map expects a preset number (0)");
-                return 2;
+        };
+        if config.is_none() {
+            for raw in args.iter().skip(2) {
+                let s = raw.to_string_lossy();
+                if s.starts_with('-') {
+                    continue;
+                }
+                let p = env_path(raw);
+                if !p.is_dir() {
+                    continue;
+                }
+                match load_at(&p) {
+                    Ok(Some(cfg)) => {
+                        config = Some(cfg);
+                        break;
+                    }
+                    Ok(None) => {}
+                    Err(err) => {
+                        eprintln!("dsa: map config: {}", err);
+                        return 2;
+                    }
+                }
             }
+        }
+        let config = config.unwrap_or_else(mapconfig::MapConfig::defaults);
+        let Some(preset) = config.preset(&name).map(|v| v.to_vec()) else {
+            eprintln!(
+                "dsa: unknown map {} (available: {})",
+                bash_quote(&name),
+                config.available()
+            );
+            return 2;
         };
         let mut mapped: Vec<std::ffi::OsString> =
             preset.iter().map(std::ffi::OsString::from).collect();
@@ -338,6 +382,11 @@ fn run() -> i32 {
         return 1;
     }
 
+    if opts.source {
+        if let Some(ext) = project::detect_source_ext(&canonical, opts.show_hidden) {
+            filter::isolate_add(&mut opts.isolate_patterns, &format!("*.{}", ext));
+        }
+    }
     let matches = MatchIndex::collect(&canonical, &opts.match_specs);
     let match_depth_max = opts.match_specs.iter().map(|s| s.depth).max().unwrap_or(0);
     if !opts.depth_given && match_depth_max > opts.depth {
@@ -537,6 +586,7 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
         auto_filter: false,
         depth_given: false,
         isolate_patterns: Vec::new(),
+        source: false,
         match_specs: Vec::new(),
         target: ".".to_string(),
         out_file: None,
@@ -642,6 +692,11 @@ fn parse_args(args: &[std::ffi::OsString]) -> Result<Options, i32> {
                 }
                 "-af" | "--auto-filter" => {
                     opts.auto_filter = true;
+                    i += 1;
+                    continue;
+                }
+                "--source" | "-source" => {
+                    opts.source = true;
                     i += 1;
                     continue;
                 }
@@ -1656,6 +1711,7 @@ mod tests {
             auto_filter: false,
             depth_given: false,
             isolate_patterns: Vec::new(),
+            source: false,
             match_specs: Vec::new(),
             target: ".".to_string(),
             out_file: None,

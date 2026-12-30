@@ -42,7 +42,8 @@ dsa --json --index --folder-counts --depth 2
 dsa --all --dirs-only --sizes --lines
 dsa -bin                           # binaries with sizes and containing folders
 dsa --summary                      # production/tests/docs/comments percentages
-dsa map 0                          # preset: -bin --lines -d -c -af -sum -xd archive
+dsa map 0                          # preset from .dsa-map in project root
+dsa --source                       # auto-isolate dominant source extension
 ```
 
 Notes:
@@ -97,6 +98,13 @@ Notes:
   given; `.git` is always skipped.
 - `--auto-filter` applies only with `--compact`; an explicit `--isolate`
   replaces the auto-filter extension selection.
+- `--source` auto-isolates the dominant source extension by tokei line
+  share, excluding `.txt` and `.md`; it behaves like `-is "*.EXT"`.
+- `dsa map NAME` expands a preset from `.dsa-map` (or `dsa.map`) found in
+  the project root, with format `map NAME: ARGS` per line (shell-style
+  quoting is supported). Built-in `map 0` is
+  `-bin --lines -d -c -af -sum -xd archive,fixtures` and is overridden
+  when the config defines `map 0`.
 - `--isolate bin` selects binaries (`exe`/`dll`/`so`/`dylib`/`bin` plus
   extensionless executables).
 - `--match-file` / `--match-folder` names are exact or shell glob,

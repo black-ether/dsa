@@ -1,0 +1,3 @@
+# dsa map presets
+map 0: -bin --lines -d -c -af -sum -xd "archive,fixtures"
+map 1: -bin --lines -c -af -sum -xd "archive,fixtures" --source

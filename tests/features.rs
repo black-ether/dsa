@@ -80,7 +80,7 @@ fn version_and_help_cover_s3_surface() {
     );
     assert!(help.contains("--compact"), "long alias missing");
     assert!(help.contains("--sizes"), "long alias missing");
-    assert!(help.contains("dsa map 0"), "help map missing");
+    assert!(help.contains("dsa map NAME"), "help map missing");
 }
 
 #[test]
@@ -1015,6 +1015,69 @@ fn map_zero_matches_preset_flags_and_hides_auto_filter_note() {
     assert!(stdout.is_empty());
     assert_eq!(
         String::from_utf8(stderr).unwrap(),
-        "dsa: unknown map 1 (expected 0)\n"
+        "dsa: unknown map 1 (available: 0)\n"
     );
+}
+
+#[test]
+fn map_presets_come_from_project_root_config() {
+    let work = TempDir::new("map-config");
+    let root = &work.0;
+    fs::write(
+        root.join(".dsa-map"),
+        "# presets\n\
+         map 0: -c -af -xd \"archive,fixtures\"\n\
+         map 1: -c --lines -xd \"archive,fixtures\"\n",
+    )
+    .unwrap();
+    fs::create_dir(root.join("archive")).unwrap();
+    fs::create_dir(root.join("fixtures")).unwrap();
+    fs::write(root.join("archive/old.txt"), b"old\n").unwrap();
+    fs::write(root.join("fixtures/case.rs"), b"fn test() {}\n").unwrap();
+    fs::write(root.join("main.rs"), b"fn main() {}\n").unwrap();
+
+    let (code, stdout, stderr) = run_in(root, &["map", "0"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("main.rs"), "map 0 config output: {}", text);
+    assert!(!text.contains("old.txt"), "map 0 should exclude archive: {}", text);
+    assert!(!text.contains("case.rs"), "map 0 should exclude fixtures: {}", text);
+
+    let (code, stdout, stderr) = run_in(root, &["map", "1"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("main.rs"), "map 1 config output: {}", text);
+    assert!(text.contains("1L"), "map 1 should include --lines: {}", text);
+}
+
+#[test]
+fn source_flag_auto_isolates_dominant_source_extension() {
+    let work = TempDir::new("source-flag");
+    let root = &work.0;
+    fs::create_dir_all(root.join("src")).unwrap();
+    fs::write(root.join("src/main.rs"), b"fn main() {}\n").unwrap();
+    fs::write(
+        root.join("src/app.go"),
+        b"package main\nfunc main() {}\nfunc a() {}\nfunc b() {}\n",
+    )
+    .unwrap();
+    fs::write(root.join("README.md"), b"# title\n".repeat(100)).unwrap();
+    fs::write(root.join("notes.txt"), b"note\n".repeat(100)).unwrap();
+
+    let (code, stdout, stderr) = run_in(root, &["-c", "--source"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("app.go"), "dominant source missing:\n{}", text);
+    assert!(!text.contains("main.rs"), "minor source should be hidden:\n{}", text);
+    assert!(!text.contains("README.md"), "md should be hidden:\n{}", text);
+    assert!(!text.contains("notes.txt"), "txt should be hidden:\n{}", text);
+
+    let (code, stdout, stderr) = run_in(root, &["-c", "-is", "*.rs", "--source"]);
+    assert_eq!(code, 0);
+    assert!(stderr.is_empty());
+    let text = String::from_utf8(stdout).unwrap();
+    assert!(text.contains("app.go") || text.contains("main.rs"), "source should still isolate:\n{}", text);
 }
