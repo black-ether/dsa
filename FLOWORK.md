@@ -8,28 +8,37 @@ Triggered only when the prompt says **follow flowork**
 One record file per task, created at task start, filled in as the
 task proceeds, finalised before the final answer.
 
-- Folder: `tasks/` in the repo root. Records stay there; no
-  archive step.
-- File name: `tasks/YYYY-MM-DD-HHMM-<slug>.md`
+- Created in `tasks/current/` in the repo root.
+- File name: `tasks/current/<type>-<name>-<MMDD-HHmm>.md`
+  - `<type>` = task kind, e.g. `s1`, `fix`, `docs`, `eval`
+  - `<name>` = short kebab-case name for the task
   - date/time = task start, local time of the machine running it
-  - `<slug>` = short kebab-case name for the task
-  - example: `tasks/2026-12-30-1030-s1-core-listing.md`
+  - example: `tasks/current/s1-core-listing-1230-1030.md`
+- Before the final commit: if the outcome is Done, move the record
+  to `tasks/archive/` (same file name) and update the record path
+  inside it to the archived location. If Partly Done or Not Done,
+  leave it in `tasks/current/`.
 
 ## Record contents
 
 Necessary — every record, every task:
 
-- **Outcome** — what was achieved, or that it failed/blocked and why
+- **Outcome** — Done / Partly Done / Not Done; if not Done, one
+  line saying why
 - **Agent** — who ran the task (name/model)
 - **Timestamp** — task start, with timezone
 - **Duration** — wall-clock time the task took
 - **Task record path** — absolute path of this file, in the
-  platform's native form (e.g. `C:\Users\...\tasks\....md` on
-  Windows, `/home/.../tasks/....md` on Unix)
+  platform's native form (e.g. `C:\Users\...\tasks\archive\....md`
+  on Windows, `/home/.../tasks/archive/....md` on Unix). This is
+  the final location, after any archive move.
 
 Task-dependent — include when the task touches them, omit otherwise:
 
-- **Branch + hash** — current branch and short commit hash at end
+- **Branch + hash (base)** — branch and short commit hash the task
+  started from
+- **Branch + hash (done)** — branch and short commit hash when the
+  task finished
 - **Binary** — if a binary was built: build it, report its size.
   Keep it simple.
 - **New tests** — count and names of tests added
@@ -46,4 +55,7 @@ Task-dependent — include when the task touches them, omit otherwise:
 
 ## Final answer
 
-Reply with the outcome and the task record path, nothing else.
+Reply with the outcome, the task record path, and — when the task
+touched git — branch, short hash, and pushed or not. Nothing else.
+
+Example: `Done. main c8db0c0, pushed. C:\Users\ncode\scripts\dsa\tasks\archive\s1-core-listing-1230-1030.md`
