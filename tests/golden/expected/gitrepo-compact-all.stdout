@@ -1,0 +1,7 @@
+
+gitrepo/
+├── docs/readme.md
+├── ignored/cache.dat
+├── src/
+│   ╰── lib.rs  main.rs 
+╰── .gitignore    skip.tmp      tracked.txt   untracked.txt 

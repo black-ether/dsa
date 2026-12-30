@@ -1,0 +1,7 @@
+
+dotdirs/
+├── .cache/
+├── .config/
+├── dir/
+│   ╰── .hidden_dir
+╰── subdir/

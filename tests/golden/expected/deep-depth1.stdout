@@ -1,0 +1,8 @@
+
+deep/
+├── a/
+│   ├── b
+│   ├── branch
+│   ╰── empty
+├── root.txt
+╰── z.txt

@@ -1,0 +1,11 @@
+
+basic/
+├── [1] cache-12/item.txt 7 B
+├── [2] Cache-Dir/x.txt 9 B
+├── [3] cache-old/sub/data.txt 4 B
+├── [4] dir with space/file with space.txt 6 B
+├── [5] nested/ 19 B
+│   ├── [6] deep/leaf.txt 13 B
+│   ╰── [7] inner.txt 6 B 
+╰── [8] alpha.txt 6 B   [10] CRLF.txt 6 B   [12] large.dat 1 KB [14] Zeta.txt 5 B   
+    [9] beta.md 0 B     [11] gamma.log 20 B [13] TRACE.LOG 6 B  

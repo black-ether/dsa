@@ -1,0 +1,7 @@
+
+dotdirs/
+├── .cache/data
+├── .config/settings.json
+├── dir/.hidden_dir/inside.txt
+├── subdir/.secret
+╰── .gitignore  .hidden     visible.txt 

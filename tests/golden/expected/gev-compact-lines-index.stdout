@@ -1,0 +1,42 @@
+
+gev/
+├── [1] .cache/data.bin 1L
+├── [2] .config/app.toml 2L
+├── [3] .github/workflows/ci.yml 2L
+├── [4] api/
+│   ├── [5] routes/routes.go 3L
+│   ╰── [6] server.go 3L (+2 tests) 
+├── [7] build/out.bin 1L
+├── [8] cmd/gev/main.go 3L
+├── [9] coverage/report.txt 1L
+├── [10] docs/
+│   ├── [11] archive/old/ARCHIVE.md 1L
+│   ╰── [12] changelog.md 1L [13] guide.md 3L     
+├── [14] fixtures/
+│   ╰── [15] data.json 1L [16] sample.go 1L 
+├── [17] internal/
+│   ├── [18] model/
+│   │   ╰── [19] model.go 3L (+1 test) 
+│   ╰── [20] store/
+│       ╰── [21] db.go 3L (+1 test) 
+├── [22] longnames/
+│   ╰── *.txt ×7                                                                           
+│       [23] this-is-a-very-long-file-name-that-forces-the-grid-column-outlier-path.txt 1L 
+├── [24] node_modules/pkg/index.js 1L
+├── [25] reports/
+│   ╰── artifact*.rs ×5   [26] file1.log 1L [27] file2.log 1L [28] file3.log 1L report-*.md ×4    
+├── [29] target/debug/gev.exe 1L
+├── [30] tests/
+│   ╰── [31] integration_test.go 1L [33] test_flow.py 2L        
+│       [32] README.md 1L           [34] unit_test.py 2L        
+├── [35] tmp/scratch.txt 1L
+├── [36] unicode/
+│   ╰── [37] café.txt 1L     [38] emoji-😀.txt 1L [39] 中文.txt 1L     [40] 日本語.md 1L    
+├── [41] vendor/lib/x.go 1L
+├── [42] web/
+│   ├── [43] components/
+│   │   ╰── [44] Button.tsx 1L (+1 test) [45] list.ts 1L              
+│   ╰── [46] styles.css 1L           [47] widget.ts 2L (+2 tests) +1 other test                
+╰── [48] app.py 2L (+1 test)     [51] helper.go 3L (+2 tests) +1 other test                
+    [49] Cargo.toml 2L           [52] main.go 3L              
+    [50] go.mod 3L               [53] README.md 1L            

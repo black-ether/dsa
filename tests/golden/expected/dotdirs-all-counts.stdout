@@ -1,0 +1,10 @@
+
+dotdirs/
+├── .cache [1/0 | F/D]
+├── .config [1/0 | F/D]
+├── .gitignore
+├── .hidden
+├── dir [0/1 | F/D]
+├── subdir [1/0 | F/D]
+╰── visible.txt
+

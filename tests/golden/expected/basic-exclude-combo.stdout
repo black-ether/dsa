@@ -1,0 +1,14 @@
+
+basic/
+├── alpha.txt 6 B
+├── beta.md 0 B
+├── cache-12/ [1/0 | F/D] 7 B
+│   ╰── item.txt 7 B
+├── Cache-Dir/ [1/0 | F/D] 9 B
+│   ╰── x.txt 9 B
+├── cache-old/ [0/1 | F/D] 4 B
+│   ╰── sub/ [1/0 | F/D] 4 B
+│       ╰── data.txt 4 B
+├── CRLF.txt 6 B
+├── empty/ [0/0 | F/D] 0 B
+╰── large.dat 1 KB

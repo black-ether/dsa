@@ -1,0 +1,6 @@
+
+nested/
+├── deep/
+│   ╰── leaf.txt
+├── empty/
+╰── inner.txt

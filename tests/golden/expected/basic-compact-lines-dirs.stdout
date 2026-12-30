@@ -1,0 +1,8 @@
+
+basic/
+├── cache-12/ 1L
+├── Cache-Dir/ 1L
+├── cache-old/sub/ 1L
+├── dir with space/ 1L
+╰── nested/ 2L
+    ╰── deep/ 1L

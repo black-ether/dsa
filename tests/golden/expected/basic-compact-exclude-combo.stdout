@@ -1,0 +1,6 @@
+
+basic/
+├── Cache-Dir/x.txt
+├── cache-old/sub/data.txt
+├── dir with space/file with space.txt
+╰── alpha.txt beta.md   CRLF.txt  large.dat Zeta.txt  

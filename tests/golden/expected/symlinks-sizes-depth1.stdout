@@ -1,0 +1,8 @@
+
+symlinks/
+├── broken N/A
+├── dir/ 7 B
+│   ╰── inside.txt 7 B
+├── link.txt 7 B
+├── linkdir/ 7 B
+╰── target.txt 7 B

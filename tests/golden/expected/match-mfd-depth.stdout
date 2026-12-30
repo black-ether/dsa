@@ -1,0 +1,7 @@
+
+match/
+╰── docs/
+    ├── guide.md
+    ╰── sub/
+        ├── deep.txt
+        ╰── REPORT.md

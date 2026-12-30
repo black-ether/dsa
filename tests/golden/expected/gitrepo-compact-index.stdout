@@ -1,0 +1,6 @@
+
+gitrepo/
+├── [1] docs/readme.md
+├── [2] src/
+│   ╰── [3] lib.rs  [4] main.rs 
+╰── [5] .gitignore    [6] tracked.txt   [7] untracked.txt 

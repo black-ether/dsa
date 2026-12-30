@@ -1,0 +1,5 @@
+
+bins/
+├── [1] sub/nested.so 7 B
+╰── [2] app 19 B       [4] lib.dll 8 B    [6] lib.so 7 B     [8] UPPER.EXE 8 B  
+    [3] data.bin 8 B   [5] lib.dylib 10 B [7] tool.exe 7 B   

@@ -1,0 +1,313 @@
+basic-default	s1	basic
+basic-all	s1	basic	-a
+basic-dirs-only	s1	basic	-d
+basic-depth1	s1	basic	-l	1
+basic-depth2-all	s1	basic	-l	2	-a
+basic-dirs-depth2	s1	basic	-d	-l	2
+basic-index	s1	basic	-i
+basic-index-depth1	s1	basic	-i	-l	1
+basic-json	s1	basic	-j
+basic-json-depth1	s1	basic	-j	-l	1
+basic-json-index-depth1	s1	basic	-j	-i	-l	1
+basic-counts	s1	basic	-f
+basic-all-counts-index-sort	s1	basic	-a	-f	-i	-sp	df, nd
+basic-json-dirs-counts	s1	basic	-j	-d	-l	1	-f
+basic-sizes	s1	basic	-s
+basic-sizes-depth1	s1	basic	-s	-l	1
+basic-lines	s1	basic	--lines
+basic-lines-sizes-depth1	s1	basic	--lines	-s	-l	1
+basic-json-lines-sizes-depth1	s1	basic	-j	--lines	-s	-l	1
+basic-json-lines-dirs-depth1	s3	basic	-j	--lines	-d	-l	1
+basic-sort-df-nd	s1	basic	-sp	df,nd
+basic-sort-s	s1	basic	-sp	s
+basic-sort-sd	s1	basic	-sp	sd
+basic-sort-dm	s1	basic	-sp	dm
+basic-sort-dmd	s1	basic	-sp	dmd
+basic-sort-t	s1	basic	-sp	t
+basic-sort-td	s1	basic	-sp	td
+basic-sort-ff	s1	basic	-sp	ff
+basic-sort-nd	s1	basic	-sp	nd
+basic-sort-fp	s1	basic	-sp	fp
+basic-sort-fpd	s1	basic	-sp	fpd
+basic-sort-multi	s1	basic	-sp	df,td
+basic-sort-name	s1	basic	-sp	name
+basic-sort-space	s1	basic	-sp	n, t
+basic-exclude-file	s1	basic	-xf	\.log$
+basic-exclude-dir-glob	s1	basic	-xd	dir with space
+basic-exclude-dir-ci	s1	basic	-xd	CACHE-*
+basic-exclude-dir-regex	s1	basic	-xdr	^cache-[0-9]+$
+basic-exclude-combo	s1	basic	-a	-l	2	-f	-s	-xf	\.log$	-xf	^Zeta	-xd	dir with space	-xdr	^nested$
+basic-json-exclude	s1	basic	-j	-a	-l	2	-xf	\.log$	-xd	dir with space	-xdr	^nested$
+basic-target-nested	s1	basic	nested
+basic-target-dot-nested	s1	basic	./nested
+basic-target-flag-after	s1	basic	nested	-l	1
+basic-literal-target	s1	basic	--	nested
+unicode-default	s1	unicode
+unicode-depth1	s1	unicode	-l	1
+unicode-index	s1	unicode	-i
+unicode-json	s1	unicode	-j
+unicode-json-depth1	s1	unicode	-j	-l	1
+unicode-json-index-depth1	s1	unicode	-j	-i	-l	1
+unicode-sizes	s1	unicode	-s
+unicode-lines	s1	unicode	--lines
+unicode-json-lines-sizes	s1	unicode	-j	--lines	-s
+unicode-counts	s1	unicode	-f
+unicode-sort-nd	s1	unicode	-sp	nd
+unicode-sort-sd	s1	unicode	-sp	sd
+unicode-sort-td	s1	unicode	-sp	td
+unicode-exclude-ci	s1	unicode	-xf	^z
+dotdirs-default	s1	dotdirs
+dotdirs-all	s1	dotdirs	-a
+dotdirs-all-depth1	s1	dotdirs	-a	-l	1
+dotdirs-all-json	s1	dotdirs	-a	-j
+dotdirs-all-counts	s1	dotdirs	-a	-f
+dotdirs-all-dirs-depth1	s1	dotdirs	-a	-d	-l	1
+dotdirs-all-index	s1	dotdirs	-a	-i
+dotdirs-all-exclude	s1	dotdirs	-a	-xf	secret$	-xd	^.cache$	-xdr	^\.hidden_dir$	-l	1
+dotdirs-all-sizes-counts	s1	dotdirs	-a	-s	-f
+deep-default	s1	deep
+deep-depth1	s1	deep	-l	1
+deep-depth2	s1	deep	-l	2
+deep-depth4	s1	deep	-l	4
+deep-all-depth3	s1	deep	-a	-l	3
+deep-dirs-depth3	s1	deep	-d	-l	3
+deep-index-depth2	s1	deep	-i	-l	2
+deep-json-depth3	s1	deep	-j	-l	3
+deep-json-index-depth2	s1	deep	-j	-i	-l	2
+deep-counts-all-depth2	s1	deep	-f	-a	-l	2
+deep-sizes-depth2	s1	deep	-s	-l	2
+deep-lines-depth2	s1	deep	--lines	-l	2
+deep-sort-df-nd-depth2	s1	deep	-sp	df,nd	-l	2
+deep-exclude-dir	s1	deep	-xd	^b$	-xdr	^c$	-l	4
+runs-default	s1	runs
+runs-depth1	s1	runs	-l	1
+runs-json	s1	runs	-j
+runs-sizes	s1	runs	-s
+runs-lines	s1	runs	--lines
+runs-sort-t	s1	runs	-sp	t
+runs-sort-td	s1	runs	-sp	td
+runs-sort-s	s1	runs	-sp	s
+runs-sort-sd	s1	runs	-sp	sd
+runs-index	s1	runs	-i
+runs-exclude-file	s1	runs	-xf	^report-	-xf	_test\.go$
+bins-default	s1	bins
+bins-depth1	s1	bins	-l	1
+bins-json	s1	bins	-j
+bins-index	s1	bins	-i
+bins-sizes-depth1	s1	bins	-s	-l	1
+bins-lines	s1	bins	--lines
+gitrepo-default	s1	gitrepo
+gitrepo-all-hide-git	s1	gitrepo	-a	-xd	.git
+gitrepo-depth1	s1	gitrepo	-l	1
+gitrepo-json-depth2	s1	gitrepo	-j	-l	2
+gitrepo-index-depth1	s1	gitrepo	-i	-l	1
+gitrepo-counts	s1	gitrepo	-f
+gitrepo-sizes-depth1	s1	gitrepo	-s	-l	1
+gitrepo-lines	s1	gitrepo	--lines
+gitrepo-exclude	s1	gitrepo	-a	-xd	.git	-xf	\.tmp$	-xd	^ignored$
+symlinks-default	s1	symlinks
+symlinks-depth1	s1	symlinks	-l	1
+symlinks-depth2	s1	symlinks	-l	2
+symlinks-dirs-depth1	s1	symlinks	-d	-l	1
+symlinks-json-depth1	s1	symlinks	-j	-l	1
+symlinks-index-depth1	s1	symlinks	-i	-l	1
+symlinks-counts-depth1	s1	symlinks	-f	-l	1
+symlinks-sizes-depth1	s1	symlinks	-s	-l	1
+symlinks-json-sizes-depth1	s1	symlinks	-j	-s	-l	1
+symlinks-lines-depth1	s1	symlinks	--lines	-l	1
+symlinks-exclude	s1	symlinks	-xd	^dir$	-xf	^target
+err-missing-target	s1	basic	missing
+err-not-dir	s1	basic	alpha.txt
+err-extra-target	s1	basic	alpha.txt	beta.md
+err-unknown-short	s1	basic	-z
+err-unknown-long	s1	basic	--bogus
+err-l-invalid	s1	basic	-l	x
+err-l-negative	s1	basic	-l	-1
+err-l-too-big	s1	basic	-l	2147483648
+err-l-missing	s1	basic	-l
+err-sp-missing	s1	basic	-sp
+err-sp-empty-key	s1	basic	-sp	n,,df
+err-sp-unknown	s1	basic	-sp	bogus
+err-sp-trailing	s1	basic	-sp	n,
+err-xf-invalid	s1	basic	-xf	[
+err-xdr-invalid	s1	basic	-xdr	(
+err-xf-missing	s1	basic	-xf
+err-xd-missing	s1	basic	-xd
+times-default	s1	times
+times-sort-la	s1	times	-sp	la
+times-sort-lad	s1	times	-sp	lad
+times-sort-dm	s1	times	-sp	dm
+times-sort-dmd	s1	times	-sp	dmd
+times-sort-dc	s1	times	-sp	dc
+times-sort-dcd	s1	times	-sp	dcd
+times-sort-s	s1	times	-sp	s
+times-sort-sd	s1	times	-sp	sd
+times-sort-t	s1	times	-sp	t
+times-sort-td	s1	times	-sp	td
+times-index-sort-sd	s1	times	-i	-sp	sd
+times-json-sort-dm	s1	times	-j	-sp	dm
+times-sizes-sort-sd	s1	times	-s	-sp	sd
+basic-compact	s2	basic	-c
+basic-compact-af	s2	basic	-c	-af
+basic-compact-lines	s2	basic	-c	--lines
+basic-compact-is-md	s2	basic	-c	-is	*.md
+basic-compact-mf	s2	basic	-c	-mf	alpha.txt	0	1
+basic-is-md	s2	basic	-l	2	-is	*.md
+basic-is-comma	s2	basic	-l	2	-is	*.md,*.log
+basic-mf	s2	basic	-mf	alpha.txt	0	1
+basic-mfd	s2	basic	-mfd	nested	-l	1
+runs-compact	s2	runs	-c
+runs-compact-af	s2	runs	-c	-af
+runs-compact-lines	s2	runs	-c	--lines
+runs-compact-is-go	s2	runs	-c	-is	go
+runs-compact-mf	s2	runs	-c	-mf	README.md	0	1
+deep-compact	s2	deep	-c
+deep-compact-depth2	s2	deep	-c	-l	2
+deep-compact-lines	s2	deep	-c	--lines
+gitrepo-compact	s2	gitrepo	-c
+gitrepo-compact-all	s2	gitrepo	-c	-a
+gitrepo-compact-af	s2	gitrepo	-c	-af
+gitrepo-compact-is-rs	s2	gitrepo	-c	-is	rs
+gitrepo-compact-lines	s2	gitrepo	-c	--lines
+bins-compact-is-bin	s2	bins	-c	-a	-is	bin
+bins-is-bin	s2	bins	-is	bin
+bins-compact-is-bin-lines	s2	bins	-c	-a	-is	bin	--lines
+unicode-compact	s2	unicode	-c
+unicode-compact-is-md	s2	unicode	-c	-is	*.md
+dotdirs-compact	s2	dotdirs	-c
+symlinks-compact	s2	symlinks	-c
+basic-compact-index	s2	basic	-c	-i
+basic-compact-lines-index	s2	basic	-c	--lines	-i
+basic-compact-depth0	s2	basic	-c	-l	0
+basic-compact-dirs	s2	basic	-c	-d
+basic-compact-dirs-depth0	s2	basic	-c	-d	-l	0
+basic-compact-exclude-file	s2	basic	-c	-xf	\.txt$
+basic-compact-exclude-dir	s2	basic	-c	-xd	CACHE-*
+basic-compact-exclude-dir-regex	s2	basic	-c	-xdr	^cache-[0-9]+$
+basic-compact-exclude-combo	s2	basic	-c	-xf	\.log$	-xd	nested	-xdr	^cache-[0-9]+$
+basic-compact-af-is	s2	basic	-c	-af	-is	*.txt,*.md
+basic-compact-is-repeat	s2	basic	-c	-is	*.md	-is	*.log
+basic-compact-is-dot	s2	basic	-c	-is	.md
+basic-compact-is-word	s2	basic	-c	-is	md
+basic-compact-is-case	s2	basic	-c	-is	*.MD
+basic-compact-mfd	s2	basic	-c	-mfd	nested
+deep-compact-depth0	s2	deep	-c	-l	0
+deep-compact-depth1	s2	deep	-c	-l	1
+deep-compact-dirs-depth2	s2	deep	-c	-d	-l	2
+deep-compact-index	s2	deep	-c	-i
+deep-compact-depth0-lines	s2	deep	-c	-l	0	--lines
+runs-compact-index	s2	runs	-c	-i
+runs-compact-lines-index	s2	runs	-c	--lines	-i
+runs-compact-is-md	s2	runs	-c	-is	*.md
+runs-compact-depth0	s2	runs	-c	-l	0
+unicode-compact-index	s2	unicode	-c	-i
+unicode-compact-lines	s2	unicode	-c	--lines
+unicode-compact-aff	s2	unicode	-c	-af
+unicode-compact-is-txt	s2	unicode	-c	-is	txt
+dotdirs-compact-all	s2	dotdirs	-c	-a
+dotdirs-compact-is-data	s2	dotdirs	-c	-is	data
+symlinks-compact-index	s2	symlinks	-c	-i
+symlinks-compact-lines	s2	symlinks	-c	--lines
+bins-compact-index	s2	bins	-c	-i
+bins-compact-is-bin-index	s2	bins	-c	-a	-is	bin	-i
+bins-compact-is-bin-comma	s2	bins	-c	-a	-is	*.txt, bin
+bins-is-bin-comma	s2	bins	-is	*.txt, bin
+bins-is-bin-case	s2	bins	-is	BIN
+bins-is-dll	s2	bins	-is	*.dll
+gitrepo-compact-index	s2	gitrepo	-c	-i
+gitrepo-compact-depth0	s2	gitrepo	-c	-l	0
+gitrepo-compact-af-all	s2	gitrepo	-c	-a	-af
+gitrepo-is-repeat	s2	gitrepo	-l	2	-is	*.md	-is	*.rs
+gitrepo-mf-main	s2	gitrepo	-mf	main	0	1
+gitrepo-compact-mf-main	s2	gitrepo	-c	-mf	main	0	1
+gitrepo-compact-exclude	s2	gitrepo	-c	-xd	docs
+match-mf-root	s2	match	-mf	README.md
+match-mf-stem	s2	match	-mf	README
+match-mf-depth2	s2	match	-mf	README	0	2
+match-mf-depth1	s2	match	-mf	README.md	0	1
+match-mf-age	s2	match	-mf	README	86400	3
+match-mf-age-zero	s2	match	-mf	README	0	3
+match-mf-glob	s2	match	-mf	*EADME*	0	2
+match-mf-exact-lower	s2	match	-mf	readme	0	2
+match-mfd-docs	s2	match	-mfd	docs	-l	1
+match-mfd-depth	s2	match	-mfd	docs	0	2
+match-mf-is-rs	s2	match	-mf	README	0	2	-is	*.rs
+match-json-mf	s2	match	-j	-mf	README	0	1
+match-json-mfd	s2	match	-j	-mfd	docs	0	1
+match-metrics-mf	s2	match	-mf	README	0	1	-s	--lines	-f
+match-compact-mf	s2	match	-c	-mf	README	0	2
+match-compact-mf-lines-index	s2	match	-c	--lines	-i	-mf	README	0	2
+match-compact-mfd	s2	match	-c	-mfd	docs
+match-compact-mfd-depth	s2	match	-c	-mfd	docs	0	2
+match-compact-af-mf	s2	match	-c	-af	-mf	README	0	2
+match-compact-is-mf	s2	match	-c	-mf	README	0	2	-is	md
+match-compact-is	s2	match	-c	-is	md
+match-depth-cap	s2	match	-mf	README	0	2	-l	1
+match-mf-two	s2	match	-mf	README	0	2	-mf	REPORT	0	3
+gev-compact	s2	gev	-c
+gev-compact-af	s2	gev	-c	-af
+gev-compact-af-is	s2	gev	-c	-af	-is	md
+gev-compact-af-dirs	s2	gev	-c	-af	-d
+gev-compact-dirs	s2	gev	-c	-d
+gev-compact-dirs-af	s2	gev	-c	-d	-af
+gev-compact-depth0	s2	gev	-c	-l	0
+gev-compact-depth1	s2	gev	-c	-l	1
+gev-compact-depth2	s2	gev	-c	-l	2
+gev-compact-depth0-dirs	s2	gev	-c	-d	-l	0
+gev-compact-lines	s2	gev	-c	--lines
+gev-compact-lines-index	s2	gev	-c	--lines	-i
+gev-compact-index	s2	gev	-c	-i
+gev-compact-depth0-index	s2	gev	-c	-l	0	-i
+gev-compact-is-md	s2	gev	-c	-is	*.md
+gev-compact-is-dotmd	s2	gev	-c	-is	.md
+gev-compact-is-wordmd	s2	gev	-c	-is	md
+gev-compact-is-repeat	s2	gev	-c	-is	*.md	-is	*.rs
+gev-compact-is-comma	s2	gev	-c	-is	*.md,*.rs,*.yml
+gev-compact-is-py	s2	gev	-c	-is	py
+gev-compact-is-bin	s2	gev	-c	-a	-is	bin
+gev-compact-exclude-file	s2	gev	-c	-xf	\.md$
+gev-compact-exclude-dir	s2	gev	-c	-xd	web
+gev-compact-exclude-dir-regex	s2	gev	-c	-xdr	^fixtures$|^coverage$
+gev-compact-exclude-combo	s2	gev	-c	-xf	\.txt$	-xd	node_modules	-xdr	^tmp$
+gev-compact-mf-glob-report	s2	gev	-c	-mf	report-*	0	2
+gev-compact-mfd-web	s2	gev	-c	-mfd	web
+gev-mf-helper	s2	gev	-mf	helper	0	2
+gev-mfd-internal	s2	gev	-mfd	internal	-l	2
+gitbin-compact	s2	gitbin	-c
+gitbin-compact-all	s2	gitbin	-c	-a
+gitbin-compact-af	s2	gitbin	-c	-af
+gitbin-compact-af-all	s2	gitbin	-c	-a	-af
+gitbin-compact-is-bin	s2	gitbin	-c	-a	-is	bin
+gitbin-compact-is-bin-lines	s2	gitbin	-c	-a	-is	bin	--lines
+gitbin-compact-is-bin-index	s2	gitbin	-c	-a	-is	bin	-i
+gitbin-is-bin-depth2	s2	gitbin	-l	2	-is	bin
+gitbin-is-bin-depth1	s2	gitbin	-l	1	-is	bin
+gitbin-compact-is-rs	s2	gitbin	-c	-is	rs
+gitbin-compact-mf-main	s2	gitbin	-c	-mf	main	0	1
+err-mf-missing	s2	match	-mf
+err-mf-slash	s2	match	-mf	a/b
+err-mfd-missing	s2	match	-mfd
+err-mfd-slash	s2	match	-mfd	a/b
+err-is-missing	s2	basic	-is
+err-is-comma	s2	basic	-is	,
+err-c-j	s2	basic	-c	-j
+err-c-f	s2	basic	-c	-f
+err-c-sp	s2	basic	-c	-sp	n
+err-af-alone	s2	basic	-af
+noise-compact	s2	noise	-c
+noise-compact-af	s2	noise	-c	-af
+noise-compact-af-is-py	s2	noise	-c	-af	-is	py
+basic-compact-s	s3	basic	-c	-s
+basic-compact-s-lines	s3	basic	-c	-s	--lines
+basic-compact-s-dirs	s3	basic	-c	-d	-s
+basic-compact-s-index	s3	basic	-c	-s	-i
+basic-compact-s-depth1	s3	basic	-c	-s	-l	1
+gev-compact-s	s3	gev	-c	-s
+gev-compact-s-lines	s3	gev	-c	-s	--lines
+bins-compact-s-is-bin	s3	bins	-c	-a	-is	bin	-s
+basic-lines-dirs	s3	basic	-d	--lines
+basic-lines-dirs-sizes	s3	basic	-d	--lines	-s
+basic-lines-dirs-depth1	s3	basic	-d	--lines	-l	1
+basic-compact-lines-dirs	s3	basic	-c	-d	--lines
+basic-compact-lines-dirs-sizes	s3	basic	-c	-d	--lines	-s
+gev-lines-dirs	s3	gev	-d	--lines

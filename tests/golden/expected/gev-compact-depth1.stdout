@@ -1,0 +1,40 @@
+
+gev/
+├── .cache/data.bin
+├── .config/app.toml
+├── .github/workflows/ci.yml
+├── api/
+│   ├── routes/routes.go
+│   ╰── server.go (+2 tests) 
+├── build/out.bin
+├── cmd/gev/main.go
+├── coverage/report.txt
+├── docs/
+│   ├── archive/old/ARCHIVE.md
+│   ╰── changelog.md guide.md     
+├── fixtures/
+│   ╰── data.json sample.go 
+├── internal/
+│   ├── model/
+│   │   ╰── ... 2 files
+│   ╰── store/
+│       ╰── ... 2 files
+├── longnames/
+│   ╰── *.txt ×7                                                                   
+│       this-is-a-very-long-file-name-that-forces-the-grid-column-outlier-path.txt 
+├── node_modules/pkg/index.js
+├── reports/
+│   ╰── artifact*.rs ×5 file1.log       file2.log       file3.log       report-*.md ×4  
+├── target/debug/gev.exe
+├── tests/
+│   ╰── integration_test.go README.md           test_flow.py        unit_test.py        
+├── tmp/scratch.txt
+├── unicode/
+│   ╰── café.txt     emoji-😀.txt 中文.txt     日本語.md    
+├── vendor/lib/x.go
+├── web/
+│   ├── components/
+│   │   ╰── ... 3 files
+│   ╰── styles.css           widget.ts (+2 tests) +1 other test        
+╰── app.py (+1 test)     go.mod               main.go              +1 other test        
+    Cargo.toml           helper.go (+2 tests) README.md            

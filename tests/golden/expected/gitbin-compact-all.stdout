@@ -1,0 +1,7 @@
+
+gitbin/
+├── ignored/cache.dat
+├── src/main.rs
+├── target/debug/
+│   ╰── app.exe lib.dll tool    
+╰── .gitignore    notes.txt     README.md     skip.tmp      untracked.txt 

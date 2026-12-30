@@ -1,0 +1,13 @@
+
+bins/
+├── app L2
+├── data.bin L1
+├── lib.dll L1
+├── lib.dylib L1
+├── lib.so L1
+├── notes.txt L1
+├── script-noext L1
+├── sub
+├── tool.exe L1
+╰── UPPER.EXE L1
+

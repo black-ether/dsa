@@ -1,0 +1,7 @@
+
+deep/
+├── a/
+│   ├── b/
+│   │   ╰── ... 1 directory, 1 file
+│   ╰── branch/x.txt
+╰── root.txt z.txt    

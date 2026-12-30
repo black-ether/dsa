@@ -1,0 +1,15 @@
+[package]
+name = "dsa"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+description = "Deterministic directory tree listing (Bash dsa parity)"
+
+[[bin]]
+name = "dsa"
+path = "src/main.rs"
+
+[dependencies]
+regex = "1"
+tokei = { version = "15.0.0", default-features = false }
+unicode-width = "0.1"

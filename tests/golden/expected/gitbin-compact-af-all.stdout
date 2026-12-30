@@ -1,0 +1,4 @@
+
+gitbin/
+├── ignored/cache.dat
+╰── src/main.rs

@@ -1,0 +1,16 @@
+
+basic/
+├── [1] nested [1/2 | F/D]
+├── [2] empty [0/0 | F/D]
+├── [3] dir with space [1/0 | F/D]
+├── [4] cache-old [0/1 | F/D]
+├── [5] Cache-Dir [1/0 | F/D]
+├── [6] cache-12 [1/0 | F/D]
+├── [7] Zeta.txt
+├── [8] TRACE.LOG
+├── [9] large.dat
+├── [10] gamma.log
+├── [11] CRLF.txt
+├── [12] beta.md
+╰── [13] alpha.txt
+

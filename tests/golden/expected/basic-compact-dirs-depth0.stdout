@@ -1,0 +1,12 @@
+
+basic/
+├── cache-12/
+│   ╰── ... 1 file
+├── Cache-Dir/
+│   ╰── ... 1 file
+├── cache-old/sub/
+│   ╰── ... 1 file
+├── dir with space/
+│   ╰── ... 1 file
+╰── nested/
+    ╰── ... 1 directory, 1 file
