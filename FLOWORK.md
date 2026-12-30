@@ -47,11 +47,17 @@ Task-dependent — include when the task touches them, omit otherwise:
 - **Leftovers** — problems noticed, frictions during the task,
   briefly
 
-Every record ends with this header, left blank:
+Every record ends with this header, left blank by the agent
+(Jo may paste the original prompt under it at any time):
 
 ```markdown
 ## Original prompt
 ```
+
+Before finalising, re-read the record file from disk and preserve
+anything already in it — especially under `## Original prompt`.
+Never rewrite the whole record from memory; edit it in place.
+Rewriting clobbers edits Jo made while the task ran.
 
 ## Commits and push
 
