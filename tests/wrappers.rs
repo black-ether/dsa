@@ -391,7 +391,15 @@ Write-Output 'POWERSHELL_WRAPPER_OK'
             std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
         format!(r"{}\System32;{}\", system_root, system_root)
     } else {
-        "/usr/bin:/bin".to_string()
+        // Keep the shell's own directory (pwsh may live in
+        // /usr/local/bin on macOS) plus the system basics.
+        let shell_dir = std::env::var_os("PATH")
+            .and_then(|paths| {
+                std::env::split_paths(&paths).find(|dir| dir.join(shell).is_file())
+            })
+            .map(|dir| dir.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        format!("{shell_dir}:/usr/bin:/bin")
     };
     let output = Command::new(shell)
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
