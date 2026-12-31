@@ -7,6 +7,7 @@ mod mapconfig;
 mod metrics;
 mod project;
 mod remote;
+mod repo;
 mod summary;
 mod update;
 mod util;
@@ -293,6 +294,10 @@ fn main() {
 
 fn run() -> i32 {
     let mut args: Vec<std::ffi::OsString> = env::args_os().skip(1).collect();
+    if args.first().and_then(|a| a.to_str()) == Some("repo") {
+        let arg = args.get(1).map(|a| a.to_string_lossy().into_owned());
+        return repo::run(arg.as_deref());
+    }
     if args.first().and_then(|a| a.to_str()) == Some("map") {
         let map_arg = args.get(1).map(|a| a.to_string_lossy().into_owned());
         let Some(name) = map_arg else {
