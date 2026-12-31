@@ -385,8 +385,14 @@ Write-Output 'POWERSHELL_WRAPPER_OK'
         b"param([string]$Root)\n. (Join-Path $Root 'alone/dsa.ps1')\nSet-Location $Root\ndsa many\nexit $LASTEXITCODE\n",
     )
     .unwrap();
-    let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
-    let minimal_path = format!(r"{}\System32;{}\", system_root, system_root);
+    // PATH without the dsa binary, but still able to launch the shell.
+    let minimal_path = if cfg!(windows) {
+        let system_root =
+            std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
+        format!(r"{}\System32;{}\", system_root, system_root)
+    } else {
+        "/usr/bin:/bin".to_string()
+    };
     let output = Command::new(shell)
         .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(&missing_script)
