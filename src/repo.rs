@@ -189,36 +189,46 @@ pub fn run(arg: Option<&str>) -> i32 {
         }
     };
 
-    println!("{name}");
+    // Build once, write once: a closed pipe (head/less) exits quietly
+    // instead of panicking in println!.
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(out, "{name}");
     match (&slug, &main_hash) {
         (Some(s), Some(m)) if branch != "main" => {
-            println!("{s} · {branch} @ {hash} · {age} · latest-commit branch; main @ {m}")
+            let _ = writeln!(out, "{s} \u{b7} {branch} @ {hash} \u{b7} {age} \u{b7} latest-commit branch; main @ {m}");
         }
-        (Some(s), _) => println!("{s} · {branch} @ {hash} · {age}"),
+        (Some(s), _) => {
+            let _ = writeln!(out, "{s} \u{b7} {branch} @ {hash} \u{b7} {age}");
+        }
         (None, Some(m)) if branch != "main" => {
-            println!("{branch} @ {hash} · {age} · latest-commit branch; main @ {m}")
+            let _ = writeln!(out, "{branch} @ {hash} \u{b7} {age} \u{b7} latest-commit branch; main @ {m}");
         }
-        (None, _) => println!("{branch} @ {hash} · {age}"),
+        (None, _) => {
+            let _ = writeln!(out, "{branch} @ {hash} \u{b7} {age}");
+        }
     }
-    println!();
-    println!("REPO AGE {age_days}days (since {})", pretty(first));
-    println!();
-    println!("TOTAL COMMITS (ALL BRANCHES)");
-    println!("{}", thousands(total));
-    println!();
-    println!("MOST COMMITS IN A DAY");
-    println!("{busy_count} ({})", pretty(busy_day));
-    println!();
-    println!("10 most recent commits — {branch}");
+    let _ = writeln!(out);
+    let _ = writeln!(out, "REPO AGE {age_days}days (since {})", pretty(first));
+    let _ = writeln!(out);
+    let _ = writeln!(out, "TOTAL COMMITS (ALL BRANCHES)");
+    let _ = writeln!(out, "{}", thousands(total));
+    let _ = writeln!(out);
+    let _ = writeln!(out, "MOST COMMITS IN A DAY");
+    let _ = writeln!(out, "{busy_count} ({})", pretty(busy_day));
+    let _ = writeln!(out);
+    let _ = writeln!(out, "10 most recent commits \u{2014} {branch}");
     let log = git(&top, &[
         "log", "-10", "--format=%h%x09%s%x09%cr", &branch_ref,
     ]).unwrap_or_default();
     for line in log.lines() {
         let mut f = line.split('\t');
         if let (Some(h), Some(subject), Some(rel)) = (f.next(), f.next(), f.next()) {
-            println!("{h}");
-            println!("{subject} {}", compact_age(rel));
+            let _ = writeln!(out, "{h}");
+            let _ = writeln!(out, "{subject} {}", compact_age(rel));
         }
     }
+    use std::io::Write as _;
+    let _ = std::io::stdout().write_all(out.as_bytes());
     0
 }
