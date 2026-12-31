@@ -296,7 +296,7 @@ function Fail([string]$msg) {
 $env:TEMP = Join-Path $Root 'tmp'
 $env:TMP = $env:TEMP
 New-Item -ItemType Directory -Path $env:TEMP -Force | Out-Null
-. (Join-Path $Root 'bin\dsa.ps1')
+. (Join-Path $Root 'bin/dsa.ps1')
 Set-Location $Root
 $out = (dsa many) -join "`n"
 if ($LASTEXITCODE -ne 0) { Fail "plain dsa code=$LASTEXITCODE" }
@@ -351,8 +351,8 @@ $left = @(Get-ChildItem -LiteralPath $env:TEMP -ErrorAction SilentlyContinue)
 if ($left.Count -gt 0) { Fail "temp files left: $($left.FullName -join ',')" }
 
 # PATH discovery when the wrapper is not beside the binary.
-$env:PATH = (Join-Path $Root 'pathbin') + ';' + $env:PATH
-. (Join-Path $Root 'alone\dsa.ps1')
+$env:PATH = (Join-Path $Root 'pathbin') + [IO.Path]::PathSeparator + $env:PATH
+. (Join-Path $Root 'alone/dsa.ps1')
 $out = (dsa one) -join "`n"
 if ($LASTEXITCODE -ne 0 -or $out -notmatch 'only\.txt') { Fail 'PATH discovery' }
 Write-Output 'POWERSHELL_WRAPPER_OK'
@@ -382,7 +382,7 @@ Write-Output 'POWERSHELL_WRAPPER_OK'
     let missing_script = work.root.join("missing.ps1");
     fs::write(
         &missing_script,
-        b"param([string]$Root)\n. (Join-Path $Root 'alone\\dsa.ps1')\nSet-Location $Root\ndsa many\nexit $LASTEXITCODE\n",
+        b"param([string]$Root)\n. (Join-Path $Root 'alone/dsa.ps1')\nSet-Location $Root\ndsa many\nexit $LASTEXITCODE\n",
     )
     .unwrap();
     let system_root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".to_string());
@@ -425,7 +425,8 @@ Write-Output 'POWERSHELL_WRAPPER_OK'
         fs::write(
             &direct_script,
             format!(
-                "param([string]$Root)\nSet-Location $Root\n& (Join-Path $Root 'bin\\dsa.exe') {}\nexit $LASTEXITCODE\n",
+                "param([string]$Root)\nSet-Location $Root\n& (Join-Path $Root 'bin/{}') {}\nexit $LASTEXITCODE\n",
+                if cfg!(windows) { "dsa.exe" } else { "dsa" },
                 args_ps
             )
             .as_bytes(),
@@ -434,7 +435,7 @@ Write-Output 'POWERSHELL_WRAPPER_OK'
         fs::write(
             &wrap_script,
             format!(
-                "param([string]$Root)\nSet-Location $Root\n. (Join-Path $Root 'bin\\dsa.ps1')\ndsa {}\nexit $LASTEXITCODE\n",
+                "param([string]$Root)\nSet-Location $Root\n. (Join-Path $Root 'bin/dsa.ps1')\ndsa {}\nexit $LASTEXITCODE\n",
                 args_ps
             )
             .as_bytes(),

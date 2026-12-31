@@ -47,7 +47,7 @@ printf 'tmp\n' > "$dest/gitbin/skip.tmp"
 printf 'cache\n' > "$dest/gitbin/ignored/cache.dat"
 python3 -c "import sys; sys.stdout.write('x'*1536)" > "$dest/gitbin/target/debug/app.exe"
 printf 'dlldlld\n' > "$dest/gitbin/target/debug/lib.dll"
-python3 -c "import sys; sys.stdout.write('x'*1535+'\n')" > "$dest/gitbin/target/debug/tool"
+python3 -c "import sys; sys.stdout.write('MZ'+'x'*1533+'\n')" > "$dest/gitbin/target/debug/tool"
 
 # Small git repository with tracked, untracked and ignored files.
 git_dir=$dest/gitrepo
