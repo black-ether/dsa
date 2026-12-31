@@ -87,6 +87,8 @@ set_time() {
     touch -m -t "$mtime" "$file"
     touch -a -t "$atime" "$file"
 }
-set_time "$dest/times/zulu.txt"   202002030101 202001030101
-set_time "$dest/times/alpha.md"  202002010101 202001010101
-set_time "$dest/times/middle.log" 202002020101 202001020101
+# Future dates: on macOS, setting mtime before birth also moves the
+# birth time, which would destroy the creation-order sequence above.
+set_time "$dest/times/zulu.txt"   203002030101 203001030101
+set_time "$dest/times/alpha.md"  203002010101 203001010101
+set_time "$dest/times/middle.log" 203002020101 203001020101
