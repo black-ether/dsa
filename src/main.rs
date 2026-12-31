@@ -33,6 +33,7 @@ const HELP: &str = concat!(
   dsa [OPTIONS] [PATH]
   dsa [OPTIONS] -- PATH
   dsa map NAME [PATH]
+  dsa repo [PATH|OWNER/REPO|URL]
 
 List a directory as a tree. PATH defaults to the current directory.
 A PATH that is not a local directory but looks like a GitHub repository
@@ -181,6 +182,12 @@ Other options
                  dsa repo checkout (built-in map 0 is -bin --lines -d -c
                  -af -sum -xd archive,fixtures). Config lines look like:
                  map 1: -bin --lines -c -af -sum -xd "archive,fixtures" --source
+  repo TARGET    Repository summary: latest-commit branch, main, repo
+                 age, total commits, busiest day, 10 most recent
+                 commits. TARGET defaults to the current directory;
+                 OWNER/REPO or a github.com URL full-clones once into
+                 temp/repo-view/ and fetches on reuse. Local targets
+                 read refs as-is (no fetch).
   --             Treat subsequent arguments as literal paths.
 
 Set NO_COLOR=1 for plain terminal output. JSON and redirected output
