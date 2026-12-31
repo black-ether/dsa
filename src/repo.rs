@@ -2,6 +2,7 @@
 // One-screen repo summary: latest branch, age, total commits,
 // busiest day, and the 10 most recent commits on the latest branch.
 
+use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -220,7 +221,117 @@ pub fn run(arg: Option<&str>) -> i32 {
             let _ = writeln!(out, "{h} {subject} {}", compact_age(rel));
         }
     }
+    let _ = writeln!(out);
+    out.push_str(&branch_tree(&top));
     use std::io::Write as _;
     let _ = std::io::stdout().write_all(out.as_bytes());
     0
+}
+
+struct Branch {
+    name: String,
+    hash: String,
+    subject: String,
+    current: bool,
+    ahead: usize,
+    behind: usize,
+    merged: bool,
+    age: String,
+}
+
+
+fn branch_tree(dir: &Path) -> String {
+
+    let default = git(dir, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
+        .map(|s| s.trim().trim_start_matches("origin/").to_string())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| "main".to_string());
+    let current = git(dir, &["branch", "--show-current"]).unwrap_or_default();
+    let current = current.trim().to_string();
+
+    let Some(refs) = git(dir, &[
+        "for-each-ref", "--format=%(refname:short)%09%(objectname:short)%09%(committerdate:relative)%09%(subject)",
+        "refs/heads", "refs/remotes/origin",
+    ]) else {
+        return String::new();
+    };
+    let merged: Vec<String> = git(dir, &["branch", "--merged", &default])
+        .unwrap_or_default()
+        .lines()
+        .map(|l| l.trim().trim_start_matches("* ").to_string())
+        .collect();
+
+    let mut seen: BTreeMap<String, Branch> = BTreeMap::new();
+    for line in refs.lines() {
+        let mut parts = line.splitn(4, '\t');
+        let (Some(raw), Some(hash), Some(age), Some(subject)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
+        let name = raw.strip_prefix("origin/").unwrap_or(raw).to_string();
+        if name == "HEAD" || raw == "origin" || raw == "origin/HEAD" || seen.contains_key(&name) {
+            continue;
+        }
+        let (ahead, behind) = if name == default {
+            (0, 0)
+        } else {
+            git(dir, &["rev-list", "--left-right", "--count", &format!("{default}...{raw}")])
+                .and_then(|s| {
+                    let mut it = s.split_whitespace();
+                    Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
+                })
+                .map(|(b, a)| (a, b))
+                .unwrap_or((0, 0))
+        };
+        seen.insert(name.clone(), Branch {
+            current: name == current,
+            merged: merged.contains(&name),
+            name,
+            hash: hash.to_string(),
+            subject: subject.to_string(),
+            ahead,
+            behind,
+            age: age.replace(" ago", "").replace(" seconds", "s").replace(" second", "s").replace(" minutes", "m").replace(" minute", "m").replace(" hours", "h").replace(" hour", "h").replace(" days", "d").replace(" day", "d").replace(" weeks", "w").replace(" week", "w").replace(" months", "mo").replace(" month", "mo").replace(" years", "y").replace(" year", "y") + " ago",
+        });
+    }
+
+    // Tree: default branch is the trunk line; others group by prefix.
+    use std::fmt::Write as _;
+    let mut out = String::new();
+    let _ = writeln!(out, "branches (default: {default})");
+    let mut groups: BTreeMap<String, Vec<&Branch>> = BTreeMap::new();
+    for b in seen.values() {
+        if b.name == default {
+            continue;
+        }
+        let group = b.name.split('/').next().unwrap_or("").to_string();
+        groups.entry(group).or_default().push(b);
+    }
+    let render = |b: &Branch| -> String {
+        let star = if b.current { "* " } else { "" };
+        let mut note = String::new();
+        if b.ahead > 0 { note += &format!(" ↑{}", b.ahead); }
+        if b.behind > 0 { note += &format!(" ↓{}", b.behind); }
+        if b.merged && b.name != default { note += " merged"; }
+        format!("{star}{}  {}{note} {}", b.name, b.hash, b.age)
+    };
+    if let Some(b) = seen.get(&default) {
+        let _ = writeln!(out, "├── {}", render(b));
+        let _ = writeln!(out, "│   {}", b.subject);
+    }
+    let group_count = groups.len();
+    for (i, (group, branches)) in groups.iter().enumerate() {
+        let last_group = i + 1 == group_count;
+        let elbow = if last_group { "╰──" } else { "├──" };
+        let stem = if last_group { "    " } else { "│   " };
+        if branches.len() == 1 && !branches[0].name.contains('/') {
+            let _ = writeln!(out, "{elbow} {}", render(branches[0]));
+            let _ = writeln!(out, "{}    {}", if last_group { " " } else { "│" }, branches[0].subject);
+            continue;
+        }
+        let _ = writeln!(out, "{elbow} {group}/");
+        for (j, b) in branches.iter().enumerate() {
+            let e = if j + 1 == branches.len() { "╰──" } else { "├──" };
+            let _ = writeln!(out, "{stem}{e} {}", render(b));
+            let _ = writeln!(out, "{stem}{} {}", if j + 1 == branches.len() { "    " } else { "│   " }, b.subject);
+        }
+    }
+    out
 }
