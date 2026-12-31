@@ -79,7 +79,7 @@ GIT_COMMITTER_DATE='2020-01-01T00:00:00Z' \
 chmod +x "$dest/bins/app" "$dest/gitbin/target/debug/tool" 2>/dev/null || true
 
 # Deterministic mtime/atime for everything, then distinct times fixture values.
-find "$dest" -mindepth 1 -not -type l -exec touch -t 202001010000 {} + 2>/dev/null || true
+find "$dest" -mindepth 1 -not -type l -not -path "$dest/times/*" -exec touch -t 202001010000 {} + 2>/dev/null || true
 # A recent file for -mf age filtering; tests run shortly after building.
 touch "$dest/match/fresh/README.md"
 set_time() {
