@@ -193,29 +193,22 @@ pub fn run(arg: Option<&str>) -> i32 {
     // instead of panicking in println!.
     use std::fmt::Write as _;
     let mut out = String::new();
-    let _ = writeln!(out, "{name}");
-    match (&slug, &main_hash) {
-        (Some(s), Some(m)) if branch != "main" => {
-            let _ = writeln!(out, "{s} \u{b7} {branch} @ {hash} \u{b7} {age} \u{b7} latest-commit branch; main @ {m}");
-        }
-        (Some(s), _) => {
+    match &slug {
+        Some(s) => {
             let _ = writeln!(out, "{s} \u{b7} {branch} @ {hash} \u{b7} {age}");
         }
-        (None, Some(m)) if branch != "main" => {
-            let _ = writeln!(out, "{branch} @ {hash} \u{b7} {age} \u{b7} latest-commit branch; main @ {m}");
-        }
-        (None, _) => {
-            let _ = writeln!(out, "{branch} @ {hash} \u{b7} {age}");
+        None => {
+            let _ = writeln!(out, "{name} \u{b7} {branch} @ {hash} \u{b7} {age}");
         }
     }
-    let _ = writeln!(out);
+    if branch != "main" {
+        if let Some(m) = &main_hash {
+            let _ = writeln!(out, "main @ {m}");
+        }
+    }
     let _ = writeln!(out, "REPO AGE {age_days}days (since {})", pretty(first));
-    let _ = writeln!(out);
-    let _ = writeln!(out, "TOTAL COMMITS (ALL BRANCHES)");
-    let _ = writeln!(out, "{}", thousands(total));
-    let _ = writeln!(out);
-    let _ = writeln!(out, "MOST COMMITS IN A DAY");
-    let _ = writeln!(out, "{busy_count} ({})", pretty(busy_day));
+    let _ = writeln!(out, "TOTAL COMMITS (ALL BRANCHES) {}", thousands(total));
+    let _ = writeln!(out, "MOST COMMITS IN A DAY {busy_count} ({})", pretty(busy_day));
     let _ = writeln!(out);
     let _ = writeln!(out, "10 most recent commits \u{2014} {branch}");
     let log = git(&top, &[
@@ -224,8 +217,7 @@ pub fn run(arg: Option<&str>) -> i32 {
     for line in log.lines() {
         let mut f = line.split('\t');
         if let (Some(h), Some(subject), Some(rel)) = (f.next(), f.next(), f.next()) {
-            let _ = writeln!(out, "{h}");
-            let _ = writeln!(out, "{subject} {}", compact_age(rel));
+            let _ = writeln!(out, "{h} {subject} {}", compact_age(rel));
         }
     }
     use std::io::Write as _;
