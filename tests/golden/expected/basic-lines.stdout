@@ -1,7 +1,7 @@
 
 basic/
 ├── alpha.txt L1
-├── beta.md L0
+├── beta.md
 ├── cache-12
 ├── Cache-Dir
 ├── cache-old
@@ -9,7 +9,7 @@ basic/
 ├── dir with space
 ├── empty
 ├── gamma.log L2
-├── large.dat L0
+├── large.dat
 ├── nested
 ├── TRACE.LOG L1
 ╰── Zeta.txt L1

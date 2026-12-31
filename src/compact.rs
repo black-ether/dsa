@@ -828,7 +828,9 @@ impl<'a> CompactRenderer<'a> {
                 let mut suffix_color = self.colors.gray;
                 if self.opts.show_lines && !(self.opts.bin_flag && binary) {
                     let lines = self.nodes[file_id].lines;
-                    suffix = format!(" {}L", lines);
+                    if lines > 0 {
+                        suffix = format!(" {}L", lines);
+                    }
                     if lines > 3000 {
                         suffix_color = self.colors.bold_white;
                     }
@@ -904,7 +906,7 @@ impl<'a> CompactRenderer<'a> {
                     self.colors.gray, size_suffix, self.colors.reset
                 )?;
             }
-            if self.opts.show_lines && self.opts.directories_only {
+            if self.opts.show_lines && self.opts.directories_only && self.nodes[current].lines > 0 {
                 let lines = self.nodes[current].lines;
                 let lines_color = if lines > 3000 {
                     self.colors.bold_white
@@ -1121,7 +1123,9 @@ impl<'a> CompactRenderer<'a> {
             let mut suffix_color = self.colors.gray;
             if self.opts.show_lines && !(self.opts.bin_flag && binary) {
                 let lines = self.nodes[id].lines;
-                suffix = format!(" {}L", lines);
+                if lines > 0 {
+                    suffix = format!(" {}L", lines);
+                }
                 if lines > 3000 {
                     suffix_color = self.colors.bold_white;
                 }

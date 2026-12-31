@@ -7,5 +7,5 @@ basic/
 ├── [5] nested/
 │   ├── [6] deep/leaf.txt 1L
 │   ╰── [7] inner.txt 1L 
-╰── [8] alpha.txt 1L  [10] CRLF.txt 2L  [12] large.dat 0L [14] Zeta.txt 1L  
-    [9] beta.md 0L    [11] gamma.log 2L [13] TRACE.LOG 1L 
+╰── [8] alpha.txt 1L  [10] CRLF.txt 2L  [12] large.dat    [14] Zeta.txt 1L  
+    [9] beta.md       [11] gamma.log 2L [13] TRACE.LOG 1L 

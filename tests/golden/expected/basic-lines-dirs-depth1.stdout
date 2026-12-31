@@ -5,7 +5,7 @@ basic/
 ├── cache-old/ L1
 │   ╰── sub L1
 ├── dir with space/ L1
-├── empty/ L0
+├── empty/
 ╰── nested/ L2
     ├── deep L1
-    ╰── empty L0
+    ╰── empty

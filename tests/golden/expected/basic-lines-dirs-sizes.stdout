@@ -4,6 +4,6 @@ basic/
 ├── Cache-Dir 9 B L1
 ├── cache-old 4 B L1
 ├── dir with space 6 B L1
-├── empty 0 B L0
+├── empty 0 B
 ╰── nested 19 B L2
 

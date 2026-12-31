@@ -1,7 +1,7 @@
 
 basic/
 ├── alpha.txt 6 B L1
-├── beta.md 0 B L0
+├── beta.md 0 B
 ├── cache-12/ 7 B
 │   ╰── item.txt 7 B L1
 ├── Cache-Dir/ 9 B
@@ -13,7 +13,7 @@ basic/
 │   ╰── file with space.txt 6 B L1
 ├── empty/ 0 B
 ├── gamma.log 20 B L2
-├── large.dat 1 KB L0
+├── large.dat 1 KB
 ├── nested/ 19 B
 │   ├── deep 13 B
 │   ├── empty 0 B

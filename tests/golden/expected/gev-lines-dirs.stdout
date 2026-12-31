@@ -5,7 +5,7 @@ gev/
 ├── cmd L3
 ├── coverage L1
 ├── docs L5
-├── empty L0
+├── empty
 ├── fixtures L2
 ├── internal L12
 ├── longnames L8

@@ -129,8 +129,8 @@ fn dir_lines_totals_with_dirs_only() {
     assert!(stderr.is_empty());
     let text = String::from_utf8(stdout).unwrap();
     assert!(text.contains("alpha") && text.contains("L4"), "text: {}", text);
-    assert!(text.contains("beta") && text.contains("L0"), "text: {}", text);
-    assert!(text.contains("empty") && text.contains("L0"), "text: {}", text);
+    assert!(text.contains("beta") && !text.contains("L0"), "text: {}", text);
+    assert!(text.contains("empty"), "text: {}", text);
 
     let (code, stdout, stderr) = run_in(root, &["-d", "--lines", "-s", "-l", "1"]);
     assert_eq!(code, 0);
@@ -138,7 +138,7 @@ fn dir_lines_totals_with_dirs_only() {
     let text = String::from_utf8(stdout).unwrap();
     assert!(text.contains("alpha/ 8 B L4"), "text: {}", text);
     assert!(text.contains("sub 6 B L3"), "text: {}", text);
-    assert!(text.contains("beta/ 10 B L0"), "text: {}", text);
+    assert!(text.contains("beta/ 10 B") && !text.contains("L0"), "text: {}", text);
 
     let (code, stdout, stderr) = run_in(root, &["-j", "-d", "--lines"]);
     assert_eq!(code, 0);
@@ -154,7 +154,7 @@ fn dir_lines_totals_with_dirs_only() {
     let text = String::from_utf8(stdout).unwrap();
     assert!(text.contains("alpha/ 4L"), "compact text: {}", text);
     assert!(text.contains("sub/ 3L"), "compact text: {}", text);
-    assert!(text.contains("beta/ 0L"), "compact text: {}", text);
+    assert!(text.contains("beta/") && !text.contains("0L"), "compact text: {}", text);
 
     let (code, stdout, _) = run_in(root, &["-c", "-d", "--lines", "-s"]);
     assert_eq!(code, 0);

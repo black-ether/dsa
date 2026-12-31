@@ -1100,7 +1100,8 @@ impl<'a> Renderer<'a> {
                 && !(self.opts.bin_flag && entry.is_binary)
             {
                 match measurement.map(|(_, l)| l) {
-                    Some(n) => metrics_label.push_str(&format!(" L{}", n)),
+                    Some(n) if n > 0 => metrics_label.push_str(&format!(" L{}", n)),
+                    Some(_) => {}
                     None => metrics_label.push_str(" L?"),
                 }
             }
