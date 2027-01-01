@@ -8,6 +8,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use unicode_width::UnicodeWidthStr;
+
+use crate::colors::Colors;
 use crate::remote;
 
 fn git(dir: &Path, args: &[&str]) -> Option<String> {
@@ -47,6 +50,186 @@ fn thousands(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+/// Jo's repo-view palette. Colour only on a real terminal:
+/// piped/agent output and NO_COLOR stay byte-for-byte plain,
+/// through the same gating as the tree views.
+#[derive(Clone, Copy)]
+struct Palette {
+    enabled: bool,
+    width: usize,
+}
+
+impl Palette {
+    fn for_stdout() -> Self {
+        let enabled = Colors::for_stdout(false).enabled;
+        Self {
+            enabled,
+            width: if enabled { terminal_width() } else { 0 },
+        }
+    }
+
+    #[cfg(test)]
+    fn plain() -> Self {
+        Self {
+            enabled: false,
+            width: 0,
+        }
+    }
+
+    fn paint(&self, code: &str, text: &str) -> String {
+        if self.enabled {
+            format!("\x1b[{code}m{text}\x1b[0m")
+        } else {
+            text.to_string()
+        }
+    }
+
+    /// White bold text on a green bar, padded to the terminal width.
+    fn bar(&self, text: &str) -> String {
+        if !self.enabled {
+            return text.to_string();
+        }
+        let pad = self.width.saturating_sub(UnicodeWidthStr::width(text));
+        self.paint("1;97;42", &format!("{text}{}", " ".repeat(pad)))
+    }
+
+    fn label(&self, text: &str) -> String {
+        self.paint("1;32", text) // bold green
+    }
+
+    fn pink(&self, text: &str) -> String {
+        self.paint("38;5;213", text)
+    }
+
+    fn gray(&self, text: &str) -> String {
+        self.paint("90", text)
+    }
+
+    fn green(&self, text: &str) -> String {
+        self.paint("92", text) // bright green: commit messages
+    }
+
+    fn dark_green(&self, text: &str) -> String {
+        self.paint("38;5;28", text) // dark green: hashes
+    }
+
+    fn white(&self, text: &str) -> String {
+        self.paint("97", text)
+    }
+}
+
+fn terminal_width() -> usize {
+    if let Ok(raw) = std::env::var("COLUMNS") {
+        if let Ok(v) = raw.trim().parse::<usize>() {
+            if v > 0 {
+                return v;
+            }
+        }
+    }
+    #[cfg(windows)]
+    if let Some(v) = windows_console_width() {
+        return v;
+    }
+    #[cfg(unix)]
+    if let Some(v) = unix_terminal_width() {
+        return v;
+    }
+    if let Ok(output) = Command::new("tput")
+        .arg("cols")
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+    {
+        let text = String::from_utf8_lossy(&output.stdout);
+        if let Ok(v) = text.trim().parse::<usize>() {
+            if v > 0 {
+                return v;
+            }
+        }
+    }
+    80
+}
+
+#[cfg(unix)]
+fn unix_terminal_width() -> Option<usize> {
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Winsize {
+        row: u16,
+        col: u16,
+        xpixel: u16,
+        ypixel: u16,
+    }
+    extern "C" {
+        fn ioctl(fd: i32, request: u64, ...) -> i32;
+    }
+    #[cfg(target_os = "macos")]
+    const TIOCGWINSZ: u64 = 0x4008_7468;
+    #[cfg(not(target_os = "macos"))]
+    const TIOCGWINSZ: u64 = 0x5413;
+    let mut size = Winsize::default();
+    // SAFETY: size is a valid winsize buffer for TIOCGWINSZ on stdout.
+    let rc = unsafe { ioctl(1, TIOCGWINSZ, &mut size as *mut Winsize) };
+    if rc == 0 && size.col > 0 {
+        Some(size.col as usize)
+    } else {
+        None
+    }
+}
+
+#[cfg(windows)]
+fn windows_console_width() -> Option<usize> {
+    use std::ffi::c_void;
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct Coord {
+        x: i16,
+        y: i16,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct SmallRect {
+        left: i16,
+        top: i16,
+        right: i16,
+        bottom: i16,
+    }
+    #[repr(C)]
+    #[derive(Clone, Copy, Default)]
+    struct ConsoleScreenBufferInfo {
+        size: Coord,
+        cursor: Coord,
+        attributes: u16,
+        window: SmallRect,
+        max_window_size: Coord,
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetStdHandle(n_std_handle: u32) -> *mut c_void;
+        fn GetConsoleScreenBufferInfo(
+            h_console_output: *mut c_void,
+            info: *mut ConsoleScreenBufferInfo,
+        ) -> i32;
+    }
+    const STD_OUTPUT_HANDLE: u32 = 0xFFFF_FFF5; // -11 as DWORD
+    unsafe {
+        let handle = GetStdHandle(STD_OUTPUT_HANDLE);
+        if handle.is_null() || handle as isize == -1 {
+            return None;
+        }
+        let mut info = ConsoleScreenBufferInfo::default();
+        if GetConsoleScreenBufferInfo(handle, &mut info) == 0 {
+            return None;
+        }
+        let width = i32::from(info.window.right) - i32::from(info.window.left) + 1;
+        if width > 0 {
+            Some(width as usize)
+        } else {
+            None
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -296,17 +479,45 @@ fn compact_ts_age(ts: i64, now: i64) -> String {
     }
 }
 
-fn ci_line(ci: &CiStatus, now: i64) -> String {
+fn ci_line(ci: &CiStatus, now: i64, palette: &Palette) -> String {
     match ci {
-        CiStatus::Unknown => "Latest CI: unknown".to_string(),
-        CiStatus::None => "Latest CI: none".to_string(),
+        CiStatus::Unknown => format!("{} {}", palette.label("Latest CI:"), palette.gray("unknown")),
+        CiStatus::None => format!("{} {}", palette.label("Latest CI:"), palette.gray("none")),
         CiStatus::Run(run) => {
-            let mut line = format!("Latest CI: {} \u{b7} {}", run.state, run.workflow);
+            let state = match run.state.as_str() {
+                "success" => palette.green(&run.state),
+                "failure" | "timed out" | "startup failure" => palette.paint("91", &run.state),
+                "running" | "queued" | "waiting" | "requested" | "pending" => {
+                    palette.paint("93", &run.state)
+                }
+                _ => palette.gray(&run.state),
+            };
+            let mut line = format!(
+                "{} {} {}",
+                palette.label("Latest CI:"),
+                state,
+                palette.gray(&format!("\u{b7} {}", run.workflow))
+            );
             match &run.branch {
-                Some(branch) => line += &format!(" \u{b7} {branch} @ {}", run.sha),
-                None => line += &format!(" \u{b7} @ {}", run.sha),
+                Some(branch) => {
+                    line += &format!(
+                        " {} {}",
+                        palette.gray(&format!("\u{b7} {branch} @")),
+                        palette.dark_green(&run.sha)
+                    );
+                }
+                None => {
+                    line += &format!(
+                        " {} {}",
+                        palette.gray("\u{b7} @"),
+                        palette.dark_green(&run.sha)
+                    );
+                }
             }
-            line += &format!(" \u{b7} {}", compact_ts_age(run.ts, now));
+            line += &format!(
+                " {}",
+                palette.gray(&format!("\u{b7} {}", compact_ts_age(run.ts, now)))
+            );
             line
         }
     }
@@ -342,12 +553,16 @@ fn release_age(published_ts: i64, now: i64) -> String {
     }
 }
 
-fn release_lines(releases: Option<&[Release]>, now: i64) -> Vec<String> {
+fn release_lines(releases: Option<&[Release]>, now: i64, palette: &Palette) -> Vec<String> {
     let Some(releases) = releases else {
-        return vec!["Releases: unknown".to_string()];
+        return vec![format!(
+            "{} {}",
+            palette.label("Releases:"),
+            palette.gray("unknown")
+        )];
     };
     if releases.is_empty() {
-        return vec!["No Release yet".to_string()];
+        return vec![palette.label("No Release yet")];
     }
     // The API lists newest first: on a same-timestamp tie the first
     // entry is the latest, the last entry is the first.
@@ -362,15 +577,17 @@ fn release_lines(releases: Option<&[Release]>, now: i64) -> Vec<String> {
         }
     }
     let mut lines = vec![format!(
-        "Latest Release: {}({})",
+        "{} {}{}",
+        palette.label("Latest Release:"),
         latest.tag,
-        release_age(latest.published_ts, now)
+        palette.gray(&format!("({})", release_age(latest.published_ts, now)))
     )];
     if releases.len() > 1 {
         lines.push(format!(
-            "First Release: {}({})",
+            "{} {}{}",
+            palette.label("First Release:"),
             first.tag,
-            release_age(first.published_ts, now)
+            palette.gray(&format!("({})", release_age(first.published_ts, now)))
         ));
     }
     lines
@@ -526,21 +743,35 @@ pub fn run(arg: Option<&str>) -> i32 {
     // Build once, write once: a closed pipe (head/less) exits quietly
     // instead of panicking in println!.
     use std::fmt::Write as _;
+    let palette = Palette::for_stdout();
     let mut out = String::new();
-    match &slug {
-        Some(s) => {
-            let _ = writeln!(out, "{s} \u{b7} {branch} @ {hash} \u{b7} {age}");
-        }
-        None => {
-            let _ = writeln!(out, "{name} \u{b7} {branch} @ {hash} \u{b7} {age}");
-        }
-    }
+    let title = match &slug {
+        Some(s) => s.clone(),
+        None => name.clone(),
+    };
+    let _ = writeln!(
+        out,
+        "{}",
+        palette.bar(&format!("{title} \u{b7} {branch} @ {hash} \u{b7} {age}"))
+    );
     if branch != "main" {
         if let Some(m) = &main_hash {
-            let _ = writeln!(out, "main @ {m}");
+            let _ = writeln!(
+                out,
+                "{} {} {}",
+                palette.label("main"),
+                palette.gray("@"),
+                palette.dark_green(m)
+            );
         }
     }
-    let _ = writeln!(out, "REPO AGE {age_days}days (since {})", pretty(first));
+    let _ = writeln!(
+        out,
+        "{} {} {}",
+        palette.label("REPO AGE"),
+        palette.pink(&format!("{age_days}days")),
+        palette.gray(&format!("(since {})", pretty(first)))
+    );
     let stats = stats
         .and_then(|handle| handle.join().ok())
         .unwrap_or(GithubStats {
@@ -549,40 +780,64 @@ pub fn run(arg: Option<&str>) -> i32 {
             ci: CiStatus::Unknown,
         });
     if slug.is_some() {
-        match stats.stars {
-            Some(n) => {
-                let _ = writeln!(out, "Stars: {}", thousands(n));
-            }
-            None => {
-                let _ = writeln!(out, "Stars: ?");
-            }
-        }
+        let stars = match stats.stars {
+            Some(n) => thousands(n),
+            None => "?".to_string(),
+        };
+        let _ = writeln!(
+            out,
+            "{} {}",
+            palette.label("Stars:"),
+            palette.pink(&stars)
+        );
     }
-    let _ = writeln!(out, "TOTAL COMMITS (ALL BRANCHES) {}", thousands(total));
-    let _ = writeln!(out, "MOST COMMITS IN A DAY {busy_count} ({})", pretty(busy_day));
+    let _ = writeln!(
+        out,
+        "{} {} {}",
+        palette.label("TOTAL COMMITS"),
+        palette.gray("(ALL BRANCHES)"),
+        palette.pink(&thousands(total))
+    );
+    let _ = writeln!(
+        out,
+        "{} {} {}",
+        palette.label("MOST COMMITS IN A DAY"),
+        palette.pink(&busy_count.to_string()),
+        palette.gray(&format!("({})", pretty(busy_day)))
+    );
     if slug.is_some() {
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        for line in release_lines(stats.releases.as_deref(), now) {
+        for line in release_lines(stats.releases.as_deref(), now, &palette) {
             let _ = writeln!(out, "{line}");
         }
-        let _ = writeln!(out, "{}", ci_line(&stats.ci, now));
+        let _ = writeln!(out, "{}", ci_line(&stats.ci, now, &palette));
     }
     let _ = writeln!(out);
-    let _ = writeln!(out, "10 most recent commits \u{2014} {branch}");
+    let _ = writeln!(
+        out,
+        "{}",
+        palette.bar(&format!("10 most recent commits \u{2014} {branch}"))
+    );
     let log = git(&top, &[
         "log", "-10", "--format=%h%x09%s%x09%cr", &branch_ref,
     ]).unwrap_or_default();
     for line in log.lines() {
         let mut f = line.split('\t');
         if let (Some(h), Some(subject), Some(rel)) = (f.next(), f.next(), f.next()) {
-            let _ = writeln!(out, "{h} {subject} {}", compact_age(rel));
+            let _ = writeln!(
+                out,
+                "{} {} {}",
+                palette.dark_green(h),
+                palette.green(subject),
+                palette.white(&compact_age(rel))
+            );
         }
     }
     let _ = writeln!(out);
-    out.push_str(&branch_tree(&top));
+    out.push_str(&branch_tree(&top, &palette));
     use std::io::Write as _;
     let _ = std::io::stdout().write_all(out.as_bytes());
     0
@@ -600,7 +855,7 @@ struct Branch {
 }
 
 
-fn branch_tree(dir: &Path) -> String {
+fn branch_tree(dir: &Path, palette: &Palette) -> String {
 
     let default = git(dir, &["symbolic-ref", "--short", "refs/remotes/origin/HEAD"])
         .map(|s| s.trim().trim_start_matches("origin/").to_string())
@@ -655,7 +910,12 @@ fn branch_tree(dir: &Path) -> String {
     // Tree: default branch is the trunk line; others group by prefix.
     use std::fmt::Write as _;
     let mut out = String::new();
-    let _ = writeln!(out, "branches (default: {default})");
+    let _ = writeln!(
+        out,
+        "{} {}",
+        palette.label("branches"),
+        palette.gray(&format!("(default: {default})"))
+    );
     let mut groups: BTreeMap<String, Vec<&Branch>> = BTreeMap::new();
     for b in seen.values() {
         if b.name == default {
@@ -750,12 +1010,12 @@ mod tests {
 
     #[test]
     fn release_lines_cover_none_unknown_one_and_many() {
-        assert_eq!(release_lines(None, NOW), ["Releases: unknown"]);
-        assert_eq!(release_lines(Some(&[]), NOW), ["No Release yet"]);
+        assert_eq!(release_lines(None, NOW, &Palette::plain()), ["Releases: unknown"]);
+        assert_eq!(release_lines(Some(&[]), NOW, &Palette::plain()), ["No Release yet"]);
 
         let one = [release("2026.12.22", "2026-12-22T00:00:00Z")];
         assert_eq!(
-            release_lines(Some(&one), NOW),
+            release_lines(Some(&one), NOW, &Palette::plain()),
             ["Latest Release: 2026.12.22(10 days ago)"]
         );
 
@@ -766,7 +1026,7 @@ mod tests {
             release("2016.06.14", "2016-06-14T00:00:00Z"),
         ];
         assert_eq!(
-            release_lines(Some(&many), NOW),
+            release_lines(Some(&many), NOW, &Palette::plain()),
             [
                 "Latest Release: 2026.12.31(1 day ago)",
                 "First Release: 2016.06.14(3853 days ago)",
@@ -783,7 +1043,7 @@ mod tests {
             "created_at":"2026-12-31T23:00:00Z",
             "updated_at":"2026-12-31T23:30:00Z"}]}"#;
         assert_eq!(
-            ci_line(&parse_latest_ci(failure).unwrap(), NOW),
+            ci_line(&parse_latest_ci(failure).unwrap(), NOW, &Palette::plain()),
             "Latest CI: failure \u{b7} test \u{b7} feat/daemon-jobs @ 0ddaf59 \u{b7} 30m ago"
         );
 
@@ -794,7 +1054,7 @@ mod tests {
             "run_started_at":"2026-12-31T23:52:00Z",
             "updated_at":"2026-12-31T23:59:00Z"}]}"#;
         assert_eq!(
-            ci_line(&parse_latest_ci(running).unwrap(), NOW),
+            ci_line(&parse_latest_ci(running).unwrap(), NOW, &Palette::plain()),
             "Latest CI: running \u{b7} ci \u{b7} main @ e2d63a1 \u{b7} 8m ago"
         );
 
@@ -803,7 +1063,7 @@ mod tests {
             "status":"completed","conclusion":"cancelled",
             "updated_at":"2026-12-30T00:00:00Z"}]}"#;
         assert_eq!(
-            ci_line(&parse_latest_ci(cancelled).unwrap(), NOW),
+            ci_line(&parse_latest_ci(cancelled).unwrap(), NOW, &Palette::plain()),
             "Latest CI: cancelled \u{b7} ci \u{b7} @ abc1234 \u{b7} 2d ago"
         );
     }
@@ -814,9 +1074,9 @@ mod tests {
             parse_latest_ci(r#"{"total_count":0,"workflow_runs":[]}"#),
             Some(CiStatus::None)
         );
-        assert_eq!(ci_line(&CiStatus::None, NOW), "Latest CI: none");
+        assert_eq!(ci_line(&CiStatus::None, NOW, &Palette::plain()), "Latest CI: none");
         assert_eq!(parse_latest_ci(r#"{"message":"Not Found"}"#), None);
-        assert_eq!(ci_line(&CiStatus::Unknown, NOW), "Latest CI: unknown");
+        assert_eq!(ci_line(&CiStatus::Unknown, NOW, &Palette::plain()), "Latest CI: unknown");
     }
 
     #[test]
@@ -828,6 +1088,32 @@ mod tests {
         assert_eq!(compact_ts_age(NOW - 21 * 86_400, NOW), "3w ago");
         assert_eq!(compact_ts_age(NOW - 90 * 86_400, NOW), "3mo ago");
         assert_eq!(compact_ts_age(NOW - 800 * 86_400, NOW), "2y ago");
+    }
+
+    #[test]
+    fn palette_paints_and_plain_is_untouched() {
+        let plain = Palette::plain();
+        assert_eq!(plain.bar("header"), "header");
+        assert_eq!(plain.label("REPO AGE"), "REPO AGE");
+        assert_eq!(plain.pink("63"), "63");
+
+        let color = Palette {
+            enabled: true,
+            width: 10,
+        };
+        // White bold on green, padded to the bar width.
+        assert_eq!(color.bar("hi"), "\x1b[1;97;42mhi        \x1b[0m");
+        assert_eq!(color.label("REPO AGE"), "\x1b[1;32mREPO AGE\x1b[0m");
+        assert_eq!(color.pink("63"), "\x1b[38;5;213m63\x1b[0m");
+        assert_eq!(color.gray("(since)"), "\x1b[90m(since)\x1b[0m");
+        assert_eq!(color.dark_green("abc1234"), "\x1b[38;5;28mabc1234\x1b[0m");
+        assert_eq!(color.green("subject"), "\x1b[92msubject\x1b[0m");
+        assert_eq!(color.white("3m ago"), "\x1b[97m3m ago\x1b[0m");
+        // A bar longer than the width is never truncated.
+        assert_eq!(
+            color.bar("a very long header line"),
+            "\x1b[1;97;42ma very long header line\x1b[0m"
+        );
     }
 
     #[test]
