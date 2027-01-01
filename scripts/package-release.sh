@@ -47,22 +47,23 @@ chmod 755 "$staging/$bin_name"
 cp -- "$repo/wrappers/dsa.bash" "$staging/dsa.bash"
 cp -- "$repo/wrappers/dsa.ps1" "$staging/dsa.ps1"
 cp -- "$repo/README.md" "$staging/README.md"
+cp -- "$repo/LICENSE" "$staging/LICENSE"
 rm -f -- "$archive"
 if [[ $target == *windows* ]]; then
     if command -v zip >/dev/null 2>&1; then
-        (cd "$staging" && zip -qr "$archive" dsa.exe dsa.bash dsa.ps1 README.md)
+        (cd "$staging" && zip -qr "$archive" dsa.exe dsa.bash dsa.ps1 README.md LICENSE)
     elif command -v pwsh >/dev/null 2>&1; then
         (cd "$staging" && pwsh -NoProfile -Command \
-            "Compress-Archive -Path dsa.exe,dsa.bash,dsa.ps1,README.md -DestinationPath '$archive' -Force")
+            "Compress-Archive -Path dsa.exe,dsa.bash,dsa.ps1,README.md,LICENSE -DestinationPath '$archive' -Force")
     elif command -v powershell.exe >/dev/null 2>&1; then
         win_archive=$(cygpath -w "$archive" 2>/dev/null || printf '%s' "$archive")
         (cd "$staging" && powershell.exe -NoProfile -Command \
-            "Compress-Archive -Path dsa.exe,dsa.bash,dsa.ps1,README.md -DestinationPath '$win_archive' -Force")
+            "Compress-Archive -Path dsa.exe,dsa.bash,dsa.ps1,README.md,LICENSE -DestinationPath '$win_archive' -Force")
     else
         printf 'package-release.sh: need zip or PowerShell to build a zip\n' >&2
         exit 1
     fi
 else
-    tar -czf "$archive" -C "$staging" dsa dsa.bash dsa.ps1 README.md
+    tar -czf "$archive" -C "$staging" dsa dsa.bash dsa.ps1 README.md LICENSE
 fi
 printf '%s\n' "$archive"

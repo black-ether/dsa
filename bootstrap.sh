@@ -57,6 +57,7 @@ bin_src=$(find_file dsa)
 wrapper_bash=$(find_file dsa.bash)
 wrapper_ps=$(find_file dsa.ps1)
 readme_src=$(find_file README.md)
+license_src=$(find_file LICENSE)
 if [[ -z $bin_src || -z $wrapper_bash || -z $wrapper_ps ]]; then
     printf 'bootstrap.sh: archive is missing dsa, dsa.bash or dsa.ps1\n' >&2
     exit 1
@@ -68,6 +69,9 @@ cp -- "$wrapper_bash" "$install_dir/dsa.bash"
 cp -- "$wrapper_ps" "$install_dir/dsa.ps1"
 if [[ -n $readme_src ]]; then
     cp -- "$readme_src" "$install_dir/README.md"
+fi
+if [[ -n $license_src ]]; then
+    cp -- "$license_src" "$install_dir/LICENSE"
 fi
 printf 'dsa installed to %s\n' "$install_dir"
 printf 'Add to PATH: export PATH="%s:$PATH"\n' "$install_dir"

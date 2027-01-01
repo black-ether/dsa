@@ -15,7 +15,8 @@ Releases are published on GitHub Releases with one asset per platform
 `dsa-<version>-x86_64-unknown-linux-gnu.tar.gz`,
 `dsa-<version>-aarch64-apple-darwin.tar.gz`,
 `dsa-<version>-x86_64-apple-darwin.tar.gz`), each containing the binary,
-`dsa.bash`, `dsa.ps1` and this README.
+`dsa.bash`, `dsa.ps1`, this README and `LICENSE`, plus a
+`SHA256SUMS` asset covering all archives.
 
 ### Unix (Linux/macOS)
 
@@ -40,7 +41,7 @@ irm https://raw.githubusercontent.com/black-ether/dsa/main/bootstrap.ps1 | iex
 
 `bootstrap.ps1` installs to `%LOCALAPPDATA%\dsa\bin` by default
 (`-InstallDir` overrides it; `-ArchivePath` installs from a local zip).
-Both bootstraps install `dsa`, `dsa.bash`, `dsa.ps1` and `README.md`
+Both bootstraps install `dsa`, `dsa.bash`, `dsa.ps1`, `README.md` and `LICENSE`
 into the chosen directory.
 
 ## Usage

@@ -1,9 +1,23 @@
 [package]
-name = "dsa"
-version = "0.1.0"
+name = "dsa-tree"
+version = "0.1.0-red"
 edition = "2021"
 license = "Apache-2.0"
-description = "Deterministic directory tree listing (Bash dsa parity)"
+description = "Fast directory tree for humans and agents: compact repo view, numbered entries, shell wrappers, single Rust binary"
+repository = "https://github.com/black-ether/dsa"
+readme = "README.md"
+keywords = ["directory-tree", "cli", "filesystem", "repo-view", "agent-tools"]
+categories = ["command-line-utilities", "filesystem"]
+include = [
+    "src/**/*.rs",
+    "wrappers/dsa.bash",
+    "wrappers/dsa.ps1",
+    "bootstrap.sh",
+    "bootstrap.ps1",
+    "dsa.map",
+    "README.md",
+    "LICENSE",
+]
 
 [[bin]]
 name = "dsa"

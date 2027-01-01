@@ -61,6 +61,7 @@ try {
     $bashSrc = & $find 'dsa.bash'
     $psSrc = & $find 'dsa.ps1'
     $readmeSrc = & $find 'README.md'
+    $licenseSrc = & $find 'LICENSE'
     if (-not $binSrc -or -not $bashSrc -or -not $psSrc) {
         [Console]::Error.WriteLine('bootstrap.ps1: archive is missing dsa.exe, dsa.bash or dsa.ps1')
         exit 1
@@ -71,6 +72,9 @@ try {
     Copy-Item -LiteralPath $psSrc -Destination (Join-Path $InstallDir 'dsa.ps1') -Force
     if ($readmeSrc) {
         Copy-Item -LiteralPath $readmeSrc -Destination (Join-Path $InstallDir 'README.md') -Force
+    }
+    if ($licenseSrc) {
+        Copy-Item -LiteralPath $licenseSrc -Destination (Join-Path $InstallDir 'LICENSE') -Force
     }
     Write-Output "dsa installed to $InstallDir"
     Write-Output "Add to PATH: `$env:PATH = `"$InstallDir;`$env:PATH`""
