@@ -120,6 +120,23 @@ impl Palette {
     fn white(&self, text: &str) -> String {
         self.paint("97", text)
     }
+
+    fn yellow(&self, text: &str) -> String {
+        self.paint("1;33", text) // bold yellow: the default branch
+    }
+
+    fn dark_gray(&self, text: &str) -> String {
+        self.paint("38;5;240", text)
+    }
+}
+
+/// Branch age colour: fresh (within 3 days) green, older dark gray.
+fn branch_age_code(ts: i64, now: i64) -> &'static str {
+    if now - ts <= 3 * 86_400 {
+        "92"
+    } else {
+        "38;5;240"
+    }
 }
 
 fn terminal_width() -> usize {
@@ -761,9 +778,9 @@ pub fn run(arg: Option<&str>) -> i32 {
             let _ = writeln!(
                 out,
                 "{} {} {}",
-                palette.label("main"),
+                palette.yellow("main"),
                 palette.gray("@"),
-                palette.dark_green(m)
+                palette.gray(m)
             );
         }
     }
@@ -854,6 +871,7 @@ struct Branch {
     behind: usize,
     merged: bool,
     age: String,
+    ts: i64,
 }
 
 
@@ -867,7 +885,7 @@ fn branch_tree(dir: &Path, palette: &Palette) -> String {
     let current = current.trim().to_string();
 
     let Some(refs) = git(dir, &[
-        "for-each-ref", "--format=%(refname:short)%09%(objectname:short)%09%(committerdate:relative)%09%(subject)",
+        "for-each-ref", "--format=%(refname:short)%09%(objectname:short)%09%(committerdate:relative)%09%(committerdate:unix)%09%(subject)",
         "refs/heads", "refs/remotes/origin",
     ]) else {
         return String::new();
@@ -880,8 +898,8 @@ fn branch_tree(dir: &Path, palette: &Palette) -> String {
 
     let mut seen: BTreeMap<String, Branch> = BTreeMap::new();
     for line in refs.lines() {
-        let mut parts = line.splitn(4, '\t');
-        let (Some(raw), Some(hash), Some(age), Some(subject)) = (parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
+        let mut parts = line.splitn(5, '\t');
+        let (Some(raw), Some(hash), Some(age), Some(ts), Some(subject)) = (parts.next(), parts.next(), parts.next(), parts.next(), parts.next()) else { continue };
         let name = raw.strip_prefix("origin/").unwrap_or(raw).to_string();
         if name == "HEAD" || raw == "origin" || raw == "origin/HEAD" || seen.contains_key(&name) {
             continue;
@@ -906,6 +924,7 @@ fn branch_tree(dir: &Path, palette: &Palette) -> String {
             ahead,
             behind,
             age: age.replace(" ago", "").replace(" seconds", "s").replace(" second", "s").replace(" minutes", "m").replace(" minute", "m").replace(" hours", "h").replace(" hour", "h").replace(" days", "d").replace(" day", "d").replace(" weeks", "w").replace(" week", "w").replace(" months", "mo").replace(" month", "mo").replace(" years", "y").replace(" year", "y") + " ago",
+            ts: ts.parse().unwrap_or(0),
         });
     }
 
@@ -926,17 +945,41 @@ fn branch_tree(dir: &Path, palette: &Palette) -> String {
         let group = b.name.split('/').next().unwrap_or("").to_string();
         groups.entry(group).or_default().push(b);
     }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
     let render = |b: &Branch| -> String {
-        let star = if b.current { "* " } else { "" };
+        let star = if b.current {
+            palette.yellow("* ")
+        } else {
+            String::new()
+        };
+        let name = if b.name == default {
+            palette.yellow(&b.name)
+        } else {
+            palette.green(&b.name)
+        };
         let mut note = String::new();
-        if b.ahead > 0 { note += &format!(" ↑{}", b.ahead); }
-        if b.behind > 0 { note += &format!(" ↓{}", b.behind); }
-        if b.merged && b.name != default { note += " merged"; }
-        format!("{star}{}  {}{note} {}", b.name, b.hash, b.age)
+        if b.ahead > 0 {
+            note += &format!(" {}", palette.green(&format!("↑{}", b.ahead)));
+        }
+        if b.behind > 0 {
+            note += &format!(" {}", palette.dark_gray(&format!("↓{}", b.behind)));
+        }
+        if b.merged && b.name != default {
+            note += &format!(" {}", palette.gray("merged"));
+        }
+        format!(
+            "{star}{name}  {}{note} {}",
+            palette.gray(&b.hash),
+            palette.paint(branch_age_code(b.ts, now), &b.age)
+        )
     };
+    let subject = |b: &Branch| palette.dark_green(&b.subject);
     if let Some(b) = seen.get(&default) {
-        let _ = writeln!(out, "├── {}", render(b));
-        let _ = writeln!(out, "│   {}", b.subject);
+        let _ = writeln!(out, "{} {}", palette.dark_gray("├──"), render(b));
+        let _ = writeln!(out, "{} {}", palette.dark_gray("│  "), subject(b));
     }
     let group_count = groups.len();
     for (i, (group, branches)) in groups.iter().enumerate() {
@@ -944,15 +987,42 @@ fn branch_tree(dir: &Path, palette: &Palette) -> String {
         let elbow = if last_group { "╰──" } else { "├──" };
         let stem = if last_group { "    " } else { "│   " };
         if branches.len() == 1 && !branches[0].name.contains('/') {
-            let _ = writeln!(out, "{elbow} {}", render(branches[0]));
-            let _ = writeln!(out, "{}    {}", if last_group { " " } else { "│" }, branches[0].subject);
+            let _ = writeln!(
+                out,
+                "{} {}",
+                palette.dark_gray(elbow),
+                render(branches[0])
+            );
+            let _ = writeln!(
+                out,
+                "{}    {}",
+                palette.dark_gray(if last_group { " " } else { "│" }),
+                subject(branches[0])
+            );
             continue;
         }
-        let _ = writeln!(out, "{elbow} {group}/");
+        let _ = writeln!(
+            out,
+            "{} {}",
+            palette.dark_gray(elbow),
+            palette.label(&format!("{group}/"))
+        );
         for (j, b) in branches.iter().enumerate() {
             let e = if j + 1 == branches.len() { "╰──" } else { "├──" };
-            let _ = writeln!(out, "{stem}{e} {}", render(b));
-            let _ = writeln!(out, "{stem}{} {}", if j + 1 == branches.len() { "    " } else { "│   " }, b.subject);
+            let _ = writeln!(
+                out,
+                "{}{} {}",
+                palette.dark_gray(stem),
+                palette.dark_gray(e),
+                render(b)
+            );
+            let _ = writeln!(
+                out,
+                "{}{} {}",
+                palette.dark_gray(stem),
+                palette.dark_gray(if j + 1 == branches.len() { "    " } else { "│   " }),
+                subject(b)
+            );
         }
     }
     out
@@ -1111,11 +1181,21 @@ mod tests {
         assert_eq!(color.dark_green("abc1234"), "\x1b[38;5;28mabc1234\x1b[0m");
         assert_eq!(color.green("subject"), "\x1b[92msubject\x1b[0m");
         assert_eq!(color.white("3m ago"), "\x1b[97m3m ago\x1b[0m");
+        assert_eq!(color.yellow("main"), "\x1b[1;33mmain\x1b[0m");
+        assert_eq!(color.dark_gray("↓3"), "\x1b[38;5;240m↓3\x1b[0m");
         // A bar longer than the width is never truncated.
         assert_eq!(
             color.bar("a very long header line"),
             "\x1b[1;97;48;5;22ma very long header line\x1b[0m"
         );
+    }
+
+    #[test]
+    fn branch_age_colour_boundary_is_three_days() {
+        assert_eq!(branch_age_code(NOW, NOW), "92");
+        assert_eq!(branch_age_code(NOW - 3 * 86_400, NOW), "92");
+        assert_eq!(branch_age_code(NOW - 3 * 86_400 - 1, NOW), "38;5;240");
+        assert_eq!(branch_age_code(NOW - 30 * 86_400, NOW), "38;5;240");
     }
 
     #[test]
