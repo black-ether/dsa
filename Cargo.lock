@@ -262,6 +262,7 @@ name = "dsa-tree"
 version = "0.1.0-red"
 dependencies = [
  "regex",
+ "serde_json",
  "tokei",
  "unicode-width",
 ]

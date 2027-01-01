@@ -1,11 +1,12 @@
 // Prototype: `dsa repo [PATH|owner/repo|github-url]`
-// One-screen repo summary: latest branch, age, total commits,
-// busiest day, and the 10 most recent commits on the latest branch.
+// One-screen repo summary: latest branch, age, stars, total commits,
+// busiest day, first/latest GitHub release, and the 10 most recent
+// commits on the latest branch.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 use crate::remote;
 
@@ -46,6 +47,217 @@ fn thousands(n: u64) -> String {
         out.push(c);
     }
     out
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Release {
+    tag: String,
+    published_ts: i64,
+}
+
+/// Days since 1970-01-01 for a civil date (Howard Hinnant's algorithm).
+fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
+    let y = if m <= 2 { y - 1 } else { y };
+    let era = if y >= 0 { y } else { y - 399 } / 400;
+    let yoe = y - era * 400;
+    let mp = (m + 9) % 12;
+    let doy = (153 * mp + 2) / 5 + d - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    era * 146_097 + doe - 719_468
+}
+
+/// Parse a GitHub `published_at` timestamp (`2026-12-13T01:02:03Z`).
+fn parse_timestamp(s: &str) -> Option<i64> {
+    let b = s.as_bytes();
+    if b.len() < 20 || b[4] != b'-' || b[7] != b'-' || b[10] != b'T' {
+        return None;
+    }
+    let num = |from: usize, len: usize| -> Option<i64> { s.get(from..from + len)?.parse().ok() };
+    let (y, mo, d) = (num(0, 4)?, num(5, 2)?, num(8, 2)?);
+    let (h, mi, sec) = (num(11, 2)?, num(14, 2)?, num(17, 2)?);
+    if !(1..=12).contains(&mo) || !(1..=31).contains(&d) || h > 23 || mi > 59 || sec > 60 {
+        return None;
+    }
+    Some(days_from_civil(y, mo, d) * 86_400 + h * 3600 + mi * 60 + sec)
+}
+
+fn parse_stars(json: &str) -> Option<u64> {
+    serde_json::from_str::<serde_json::Value>(json)
+        .ok()?
+        .get("stargazers_count")?
+        .as_u64()
+}
+
+fn collect_releases(value: &serde_json::Value, out: &mut Vec<Release>) {
+    let Some(items) = value.as_array() else {
+        return;
+    };
+    for item in items {
+        if item.is_array() {
+            // `gh api --paginate --slurp` wraps each page in an array.
+            collect_releases(item, out);
+            continue;
+        }
+        if item.get("draft").and_then(|d| d.as_bool()) == Some(true) {
+            continue;
+        }
+        let (Some(tag), Some(published)) = (
+            item.get("tag_name").and_then(|t| t.as_str()),
+            item.get("published_at").and_then(|p| p.as_str()),
+        ) else {
+            continue;
+        };
+        if let Some(published_ts) = parse_timestamp(published) {
+            out.push(Release {
+                tag: tag.to_string(),
+                published_ts,
+            });
+        }
+    }
+}
+
+/// `Some(vec![])` means GitHub answered: no public release.
+/// `None` means the answer could not be read at all.
+fn parse_releases(json: &str) -> Option<Vec<Release>> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    if !value.is_array() {
+        return None;
+    }
+    let mut out = Vec::new();
+    collect_releases(&value, &mut out);
+    Some(out)
+}
+
+/// Authenticated route first: `gh` carries the user's login, so private
+/// repos work and the unauthenticated rate limit does not apply.
+fn gh_api(path: &str, paginate: bool) -> Option<String> {
+    let mut cmd = Command::new("gh");
+    cmd.arg("api");
+    if paginate {
+        cmd.args(["--paginate", "--slurp"]);
+    }
+    let out = cmd
+        .arg(path)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Unauthenticated fallback for machines without `gh` (public repos).
+fn curl_api(path: &str) -> Option<String> {
+    let base = std::env::var("DSA_GITHUB_API_BASE")
+        .unwrap_or_else(|_| "https://api.github.com".to_string());
+    let url = format!("{}/{}", base.trim_end_matches('/'), path);
+    let out = Command::new("curl")
+        .args([
+            "-fsSL",
+            "--connect-timeout",
+            "3",
+            "--max-time",
+            "10",
+            "-H",
+            "Accept: application/vnd.github+json",
+            "-H",
+            "User-Agent: dsa",
+            &url,
+        ])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output()
+        .ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+fn fetch_stars(slug: &str) -> Option<u64> {
+    let path = format!("repos/{slug}");
+    gh_api(&path, false)
+        .and_then(|json| parse_stars(&json))
+        .or_else(|| curl_api(&path).and_then(|json| parse_stars(&json)))
+}
+
+fn fetch_releases(slug: &str) -> Option<Vec<Release>> {
+    if let Some(releases) = gh_api(&format!("repos/{slug}/releases?per_page=100"), true)
+        .and_then(|json| parse_releases(&json))
+    {
+        return Some(releases);
+    }
+    // curl has no pagination helper: walk pages until a short one.
+    // Any failed page makes the first release unknowable, so the whole
+    // answer is unknown rather than silently truncated.
+    let mut all = Vec::new();
+    for page in 1..=100 {
+        let json = curl_api(&format!("repos/{slug}/releases?per_page=100&page={page}"))?;
+        let releases = parse_releases(&json)?;
+        let short_page = releases.len() < 100;
+        all.extend(releases);
+        if short_page {
+            return Some(all);
+        }
+    }
+    None
+}
+
+/// Stars and releases, fetched side by side; either may be unknown
+/// (offline, rate-limited, no access) without failing the command.
+fn github_stats(slug: &str) -> (Option<u64>, Option<Vec<Release>>) {
+    std::thread::scope(|scope| {
+        let stars = scope.spawn(|| fetch_stars(slug));
+        let releases = scope.spawn(|| fetch_releases(slug));
+        (
+            stars.join().unwrap_or(None),
+            releases.join().unwrap_or(None),
+        )
+    })
+}
+
+fn release_age(published_ts: i64, now: i64) -> String {
+    match ((now - published_ts) / 86_400).max(0) {
+        0 => "today".to_string(),
+        1 => "1 day ago".to_string(),
+        days => format!("{days} days ago"),
+    }
+}
+
+fn release_lines(releases: Option<&[Release]>, now: i64) -> Vec<String> {
+    let Some(releases) = releases else {
+        return vec!["Releases: unknown".to_string()];
+    };
+    if releases.is_empty() {
+        return vec!["No Release yet".to_string()];
+    }
+    // The API lists newest first: on a same-timestamp tie the first
+    // entry is the latest, the last entry is the first.
+    let mut latest = &releases[0];
+    let mut first = &releases[0];
+    for release in releases {
+        if release.published_ts > latest.published_ts {
+            latest = release;
+        }
+        if release.published_ts <= first.published_ts {
+            first = release;
+        }
+    }
+    let mut lines = vec![format!(
+        "Latest Release: {}({})",
+        latest.tag,
+        release_age(latest.published_ts, now)
+    )];
+    if releases.len() > 1 {
+        lines.push(format!(
+            "First Release: {}({})",
+            first.tag,
+            release_age(first.published_ts, now)
+        ));
+    }
+    lines
 }
 
 /// Full-history clone for remote repos (the shared cache is depth-1,
@@ -109,6 +321,11 @@ pub fn run(arg: Option<&str>) -> i32 {
             .and_then(|u| remote::parse_github(u.trim()))
             .map(|s| s.slug())
     });
+    // Stars/releases need the network; fetch while the git history
+    // below is being read, and join when the output is built.
+    let stats = slug
+        .clone()
+        .map(|s| std::thread::spawn(move || github_stats(&s)));
 
     // Latest-commit branch across local + origin refs (local wins ties
     // by name dedupe; origin/HEAD filtered).
@@ -208,8 +425,30 @@ pub fn run(arg: Option<&str>) -> i32 {
         }
     }
     let _ = writeln!(out, "REPO AGE {age_days}days (since {})", pretty(first));
+    let (stars, releases) = stats
+        .map(|handle| handle.join().unwrap_or((None, None)))
+        .unwrap_or((None, None));
+    if slug.is_some() {
+        match stars {
+            Some(n) => {
+                let _ = writeln!(out, "Stars: {}", thousands(n));
+            }
+            None => {
+                let _ = writeln!(out, "Stars: ?");
+            }
+        }
+    }
     let _ = writeln!(out, "TOTAL COMMITS (ALL BRANCHES) {}", thousands(total));
     let _ = writeln!(out, "MOST COMMITS IN A DAY {busy_count} ({})", pretty(busy_day));
+    if slug.is_some() {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs() as i64)
+            .unwrap_or(0);
+        for line in release_lines(releases.as_deref(), now) {
+            let _ = writeln!(out, "{line}");
+        }
+    }
     let _ = writeln!(out);
     let _ = writeln!(out, "10 most recent commits \u{2014} {branch}");
     let log = git(&top, &[
@@ -334,4 +573,91 @@ fn branch_tree(dir: &Path) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // 2027-01-01T00:00:00Z
+    const NOW: i64 = 1_798_761_600;
+
+    fn release(tag: &str, published: &str) -> Release {
+        Release {
+            tag: tag.to_string(),
+            published_ts: parse_timestamp(published).unwrap(),
+        }
+    }
+
+    #[test]
+    fn timestamps_parse_to_epoch_seconds() {
+        assert_eq!(parse_timestamp("1970-01-01T00:00:00Z"), Some(0));
+        assert_eq!(parse_timestamp("2027-01-01T00:00:00Z"), Some(NOW));
+        assert_eq!(parse_timestamp("2026-12-22T00:00:00Z"), Some(NOW - 10 * 86_400));
+        assert_eq!(parse_timestamp("not a date"), None);
+        assert_eq!(parse_timestamp("2026-13-01T00:00:00Z"), None);
+    }
+
+    #[test]
+    fn stars_parse_from_repo_json() {
+        assert_eq!(parse_stars(r#"{"stargazers_count":0}"#), Some(0));
+        assert_eq!(parse_stars(r#"{"stargazers_count":12345}"#), Some(12345));
+        assert_eq!(parse_stars(r#"{"message":"Not Found"}"#), None);
+        assert_eq!(parse_stars("not json"), None);
+    }
+
+    #[test]
+    fn releases_parse_and_skip_drafts() {
+        let json = r#"[
+            {"tag_name":"v2.0.0","draft":false,"published_at":"2026-12-22T00:00:00Z"},
+            {"tag_name":"v3.0.0-rc1","draft":true,"published_at":null},
+            {"tag_name":"v1.0.0","draft":false,"published_at":"2026-06-14T00:00:00Z"}
+        ]"#;
+        let releases = parse_releases(json).unwrap();
+        assert_eq!(releases.len(), 2);
+        assert_eq!(releases[0].tag, "v2.0.0");
+        assert_eq!(releases[1].tag, "v1.0.0");
+    }
+
+    #[test]
+    fn releases_parse_slurped_pages_and_empty() {
+        let slurped = r#"[[{"tag_name":"v1","published_at":"2026-12-22T00:00:00Z"}],[]]"#;
+        assert_eq!(parse_releases(slurped).unwrap().len(), 1);
+        assert_eq!(parse_releases("[]"), Some(vec![]));
+        assert_eq!(parse_releases(r#"{"message":"Not Found"}"#), None);
+    }
+
+    #[test]
+    fn release_lines_cover_none_unknown_one_and_many() {
+        assert_eq!(release_lines(None, NOW), ["Releases: unknown"]);
+        assert_eq!(release_lines(Some(&[]), NOW), ["No Release yet"]);
+
+        let one = [release("2026.12.22", "2026-12-22T00:00:00Z")];
+        assert_eq!(
+            release_lines(Some(&one), NOW),
+            ["Latest Release: 2026.12.22(10 days ago)"]
+        );
+
+        // Newest first, as the API returns them.
+        let many = [
+            release("2026.12.22", "2026-12-22T00:00:00Z"),
+            release("2026.12.31", "2026-12-31T00:00:00Z"),
+            release("2016.06.14", "2016-06-14T00:00:00Z"),
+        ];
+        assert_eq!(
+            release_lines(Some(&many), NOW),
+            [
+                "Latest Release: 2026.12.31(1 day ago)",
+                "First Release: 2016.06.14(3853 days ago)",
+            ]
+        );
+    }
+
+    #[test]
+    fn release_age_wording() {
+        assert_eq!(release_age(NOW, NOW), "today");
+        assert_eq!(release_age(NOW - 86_400, NOW), "1 day ago");
+        assert_eq!(release_age(NOW - 200 * 86_400, NOW), "200 days ago");
+        assert_eq!(release_age(NOW + 3600, NOW), "today");
+    }
 }

@@ -25,5 +25,8 @@ path = "src/main.rs"
 
 [dependencies]
 regex = "1"
+# Already in the tree via tokei; direct use parses GitHub API JSON
+# for `dsa repo` stars/releases.
+serde_json = "1"
 tokei = { version = "15.0.0", default-features = false }
 unicode-width = "0.1"

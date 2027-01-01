@@ -62,6 +62,9 @@ dsa -i -l 1               # numbered entries and shell $aN variables
 dsa --out view.txt -c     # write view to a file, print a receipt
 dsa black-ether/repoo     # list a GitHub repo (cloned once into temp/)
 dsa -c -s black-ether/repoo
+dsa repo                  # one-screen repo summary (branch, age, stars,
+                          # commits, first/latest release, branch tree)
+dsa repo black-ether/dsa  # same, for a GitHub repo or a local path
 dsa --version
 dsa --update
 ```
