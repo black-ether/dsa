@@ -22,7 +22,7 @@ dsa repo .           # repo age, stars, CI, recent commits, branches
 dsa black-ether/repoo  # any GitHub repo, cloned once and listed
 ```
 
-![dsa in action — compact tree, map preset, and repo view](assets/dsa-in-action.webp)
+![Compact tree with line counts and built binaries highlighted](assets/dsa-compact-tree.webp)
 
 `dsa` is a fast directory-tree renderer distributed as a single Rust
 binary plus thin shell wrappers. The binary owns all traversal, filtering,
@@ -71,7 +71,12 @@ into the chosen directory.
 
 ## Usage
 
-![Compact tree with line counts and built binaries highlighted](assets/dsa-compact-tree.webp)
+![dsa inside gevh — compact tree, map preset, and repo view in three panes](assets/dsa-in-action.webp)
+
+Taken inside [gevh](https://github.com/black-ether/gevh), the terminal
+workspace for agent sessions: `dsa` in a Bash pane (top left), `dsa map 0`
+in cmd (bottom left), and `dsa repo .` in PowerShell (right) — one binary,
+every shell, same tree.
 
 ```bash
 dsa                       # immediate entries
@@ -128,6 +133,17 @@ Set `DSA_REPO` or `DSA_INSTALL_DIR` to override the checkout/install paths.
 
 Colours come from `~/.config/powerpath-bash/colors.conf`; `NO_COLOR=1`
 disables them. JSON, redirected output and `--out` files are plain.
+
+## What you can build with it
+
+`dsa repo` output is plain, structured text an agent can lift straight
+into something visual. This dashboard of two repos — age, commits, busiest
+day, stars, release, latest CI, recent commits — was built from it:
+
+[![gev and gevh dashboard built from dsa repo output](assets/dsa-dashboard.webp)](https://muse.ai/s/gev-and-gevh-dashboard-xcxv7nxrxyxqx0xtxlxc/bAZUPbsxZ9B3k7IoQ_eeAhJa1FXTZlNp4HeOjWK1LKg)
+
+Open the live dashboard:
+[gev and gevh dashboard](https://muse.ai/s/gev-and-gevh-dashboard-xcxv7nxrxyxqx0xtxlxc/bAZUPbsxZ9B3k7IoQ_eeAhJa1FXTZlNp4HeOjWK1LKg).
 
 ## Development
 
