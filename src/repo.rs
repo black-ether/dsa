@@ -86,13 +86,15 @@ impl Palette {
         }
     }
 
-    /// White bold text on a green bar, padded to the terminal width.
+    /// White bold text on a dark green bar (256-colour 22, the
+    /// standard green background read too bright), padded to the
+    /// terminal width.
     fn bar(&self, text: &str) -> String {
         if !self.enabled {
             return text.to_string();
         }
         let pad = self.width.saturating_sub(UnicodeWidthStr::width(text));
-        self.paint("1;97;42", &format!("{text}{}", " ".repeat(pad)))
+        self.paint("1;97;48;5;22", &format!("{text}{}", " ".repeat(pad)))
     }
 
     fn label(&self, text: &str) -> String {
@@ -1102,7 +1104,7 @@ mod tests {
             width: 10,
         };
         // White bold on green, padded to the bar width.
-        assert_eq!(color.bar("hi"), "\x1b[1;97;42mhi        \x1b[0m");
+        assert_eq!(color.bar("hi"), "\x1b[1;97;48;5;22mhi        \x1b[0m");
         assert_eq!(color.label("REPO AGE"), "\x1b[1;32mREPO AGE\x1b[0m");
         assert_eq!(color.pink("63"), "\x1b[38;5;213m63\x1b[0m");
         assert_eq!(color.gray("(since)"), "\x1b[90m(since)\x1b[0m");
@@ -1112,7 +1114,7 @@ mod tests {
         // A bar longer than the width is never truncated.
         assert_eq!(
             color.bar("a very long header line"),
-            "\x1b[1;97;42ma very long header line\x1b[0m"
+            "\x1b[1;97;48;5;22ma very long header line\x1b[0m"
         );
     }
 
