@@ -53,8 +53,10 @@ if [[ $target == *windows* ]]; then
     if command -v zip >/dev/null 2>&1; then
         (cd "$staging" && zip -qr "$archive" dsa.exe dsa.bash dsa.ps1 README.md LICENSE)
     elif command -v pwsh >/dev/null 2>&1; then
+        # Git Bash paths (/d/a/...) are not valid for PowerShell; convert.
+        win_archive=$(cygpath -w "$archive" 2>/dev/null || printf '%s' "$archive")
         (cd "$staging" && pwsh -NoProfile -Command \
-            "Compress-Archive -Path dsa.exe,dsa.bash,dsa.ps1,README.md,LICENSE -DestinationPath '$archive' -Force")
+            "Compress-Archive -Path dsa.exe,dsa.bash,dsa.ps1,README.md,LICENSE -DestinationPath '$win_archive' -Force")
     elif command -v powershell.exe >/dev/null 2>&1; then
         win_archive=$(cygpath -w "$archive" 2>/dev/null || printf '%s' "$archive")
         (cd "$staging" && powershell.exe -NoProfile -Command \
