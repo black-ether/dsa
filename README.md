@@ -1,9 +1,34 @@
-# dsa — directory tree
+<p align="center">
+  <img src="assets/banner.png" alt="dsa — directory tree, numbered for action" width="100%">
+</p>
+
+<p align="center">
+  <strong>The whole repo, one clean tree. Every entry numbered.</strong>
+</p>
+
+<p align="center">
+  <code>dsa</code> shows the tree. <code>-i</code> numbers it.
+  <code>$a3</code> is entry 3, in any command.
+</p>
+
+---
+
+```bash
+dsa                  # immediate entries
+dsa -c               # compact whole-repo tree
+dsa -c -i            # numbered — then rm "$a3", gev open $a3, ...
+dsa map 0            # preset view: binaries, lines, summary
+dsa repo .           # repo age, stars, CI, recent commits, branches
+dsa black-ether/repoo  # any GitHub repo, cloned once and listed
+```
+
+![dsa in action — compact tree, map preset, and repo view](assets/dsa-in-action.webp)
 
 `dsa` is a fast directory-tree renderer distributed as a single Rust
 binary plus thin shell wrappers. The binary owns all traversal, filtering,
 sorting, metrics and rendering; the Bash and PowerShell wrappers only
-manage the shared `$aN` index variables for `-i`.
+manage the shared `$aN` index variables for `-i`. It is the tree tool of
+the PowerPath family, next to `asd` (navigates) and `pp` (remembers).
 
 See `blueprint/DSA-BINARY-PLAN.md` for the architecture and behaviour
 contract, and `docs/agent-reference.md` for the agent-facing workflow.
@@ -45,6 +70,8 @@ Both bootstraps install `dsa`, `dsa.bash`, `dsa.ps1`, `README.md` and `LICENSE`
 into the chosen directory.
 
 ## Usage
+
+![Compact tree with line counts and built binaries highlighted](assets/dsa-compact-tree.webp)
 
 ```bash
 dsa                       # immediate entries
