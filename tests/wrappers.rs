@@ -250,6 +250,29 @@ code=0
 [[ $(<"$root/miss.err") == "dsa: binary not found beside wrapper or on PATH" ]] ||
     fail "missing binary stderr=$(<"$root/miss.err")"
 if [[ -n $(find "$TMPDIR" -mindepth 1 -print -quit) ]]; then fail "temp files left at end"; fi
+
+# dsaup installs under the built binary's own name: a Unix build
+# (target/release/dsa, no .exe) must replace install/dsa, not create
+# install/dsa.exe and leave the stale dsa for the wrapper to run.
+mkdir -p "$root/fakerepo" "$root/fakebin" "$root/install"
+printf '[package]\nname = "fake"\n' >"$root/fakerepo/Cargo.toml"
+printf 'old\n' >"$root/install/dsa"
+cat >"$root/fakebin/cargo" <<'FAKECARGO'
+#!/usr/bin/env bash
+manifest=${!#}
+repo=$(dirname -- "$manifest")
+mkdir -p -- "$repo/target/release"
+cp -- "$DSA_TEST_BIN" "$repo/target/release/dsa"
+chmod +x "$repo/target/release/dsa"
+FAKECARGO
+chmod +x "$root/fakebin/cargo"
+DSA_TEST_BIN=$bin DSA_REPO="$root/fakerepo" DSA_INSTALL_DIR="$root/install" \
+    PATH="$root/fakebin:$PATH" dsaup >"$root/dsaup.out" 2>"$root/dsaup.err" ||
+    fail "dsaup failed: $(<"$root/dsaup.err")"
+[[ -x $root/install/dsa ]] || fail "dsaup did not install dsa"
+[[ $(<"$root/install/dsa.bak") == old ]] || fail "dsaup backup missing"
+[[ ! -e $root/install/dsa.exe ]] || fail "dsaup created dsa.exe for a Unix build"
+[[ $(<"$root/dsaup.out") == dsa\ * ]] || fail "dsaup version output=$(<"$root/dsaup.out")"
 echo BASH_WRAPPER_OK
 "#;
     write_exec_script(&script, body);

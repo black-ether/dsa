@@ -97,10 +97,16 @@ dsa() {
 
 dsaup() {
     local repo=${DSA_REPO:-"$HOME/scripts/dsa"}
-    local dest_dir=${DSA_INSTALL_DIR:-"$HOME/AppData/Local/dsa/bin"}
+    local dest_dir=${DSA_INSTALL_DIR-}
+    if [[ -z $dest_dir ]]; then
+        case ${OSTYPE-} in
+            msys*|cygwin*|win32*) dest_dir="$HOME/AppData/Local/dsa/bin" ;;
+            *) dest_dir="$HOME/.local/bin" ;;
+        esac
+    fi
     local manifest="$repo/Cargo.toml"
     local built="$repo/target/release/dsa.exe"
-    local dest="$dest_dir/dsa.exe"
+    local dest
     if [[ ! -f $manifest ]]; then
         printf 'dsaup: repo not found at %s (set DSA_REPO)\n' "$repo" >&2
         return 1
@@ -113,10 +119,15 @@ dsaup() {
         printf 'dsaup: built binary not found in %s/target/release\n' "$repo" >&2
         return 1
     fi
+    # Install under the built binary's own name: dsa.exe on Windows,
+    # plain dsa elsewhere. Installing a Unix build as dsa.exe would
+    # leave the wrapper running the stale dsa beside it.
+    dest="$dest_dir/${built##*/}"
     mkdir -p -- "$dest_dir" || return $?
     if [[ -f $dest ]]; then
         cp -- "$dest" "$dest.bak" || return $?
     fi
     cp -- "$built" "$dest" || return $?
+    chmod +x -- "$dest" 2>/dev/null || :
     "$dest" --version
 }
