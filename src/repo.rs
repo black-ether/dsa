@@ -1,7 +1,7 @@
 // Prototype: `dsa repo [PATH|owner/repo|github-url]`
 // One-screen repo summary: latest branch, age, stars, total commits,
-// busiest day, first/latest GitHub release, and the 10 most recent
-// commits on the latest branch.
+// busiest day, first/latest GitHub release, latest CI run, and the
+// 10 most recent commits on the latest branch.
 
 use std::collections::BTreeMap;
 use std::collections::HashMap;
@@ -205,16 +205,132 @@ fn fetch_releases(slug: &str) -> Option<Vec<Release>> {
     None
 }
 
-/// Stars and releases, fetched side by side; either may be unknown
-/// (offline, rate-limited, no access) without failing the command.
-fn github_stats(slug: &str) -> (Option<u64>, Option<Vec<Release>>) {
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct CiRun {
+    workflow: String,
+    branch: Option<String>,
+    sha: String,
+    state: String,
+    ts: i64,
+}
+
+/// The newest workflow run on any branch. Tracking the run itself,
+/// labelled with its own workflow/branch/hash, avoids claiming CI
+/// for a header commit that may sit on a scratch branch with none.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum CiStatus {
+    Unknown,
+    None,
+    Run(CiRun),
+}
+
+/// `None` means the answer could not be read; `Some(CiStatus::None)`
+/// means GitHub answered: the repo has no workflow runs.
+fn parse_latest_ci(json: &str) -> Option<CiStatus> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let runs = value.get("workflow_runs")?.as_array()?;
+    let Some(run) = runs.first() else {
+        return Some(CiStatus::None);
+    };
+    let status = run.get("status").and_then(|s| s.as_str()).unwrap_or("");
+    let state = match status {
+        "completed" => run
+            .get("conclusion")
+            .and_then(|c| c.as_str())
+            .unwrap_or("completed")
+            .replace('_', " "),
+        "in_progress" => "running".to_string(),
+        other if !other.is_empty() => other.replace('_', " "),
+        _ => "unknown".to_string(),
+    };
+    // Age counts from when the run finished, or from when it
+    // started while it is still going.
+    let ts = ["updated_at", "run_started_at", "created_at"]
+        .iter()
+        .filter(|key| status == "completed" || **key != "updated_at")
+        .find_map(|key| {
+            run.get(key)
+                .and_then(|t| t.as_str())
+                .and_then(parse_timestamp)
+        })
+        .unwrap_or(0);
+    Some(CiStatus::Run(CiRun {
+        workflow: run
+            .get("name")
+            .and_then(|n| n.as_str())
+            .unwrap_or("CI")
+            .to_string(),
+        branch: run
+            .get("head_branch")
+            .and_then(|b| b.as_str())
+            .filter(|b| !b.is_empty())
+            .map(|b| b.to_string()),
+        sha: run
+            .get("head_sha")
+            .and_then(|s| s.as_str())
+            .map(|s| s.chars().take(7).collect())
+            .unwrap_or_default(),
+        state,
+        ts,
+    }))
+}
+
+fn fetch_latest_ci(slug: &str) -> CiStatus {
+    let path = format!("repos/{slug}/actions/runs?per_page=1");
+    gh_api(&path, false)
+        .and_then(|json| parse_latest_ci(&json))
+        .or_else(|| curl_api(&path).and_then(|json| parse_latest_ci(&json)))
+        .unwrap_or(CiStatus::Unknown)
+}
+
+fn compact_ts_age(ts: i64, now: i64) -> String {
+    let secs = (now - ts).max(0);
+    match secs {
+        0..=59 => format!("{secs}s ago"),
+        60..=3599 => format!("{}m ago", secs / 60),
+        3600..=86_399 => format!("{}h ago", secs / 3600),
+        86_400..=604_799 => format!("{}d ago", secs / 86_400),
+        604_800..=2_591_999 => format!("{}w ago", secs / 604_800),
+        2_592_000..=31_535_999 => format!("{}mo ago", secs / 2_592_000),
+        _ => format!("{}y ago", secs / 31_536_000),
+    }
+}
+
+fn ci_line(ci: &CiStatus, now: i64) -> String {
+    match ci {
+        CiStatus::Unknown => "Latest CI: unknown".to_string(),
+        CiStatus::None => "Latest CI: none".to_string(),
+        CiStatus::Run(run) => {
+            let mut line = format!("Latest CI: {} \u{b7} {}", run.state, run.workflow);
+            match &run.branch {
+                Some(branch) => line += &format!(" \u{b7} {branch} @ {}", run.sha),
+                None => line += &format!(" \u{b7} @ {}", run.sha),
+            }
+            line += &format!(" \u{b7} {}", compact_ts_age(run.ts, now));
+            line
+        }
+    }
+}
+
+struct GithubStats {
+    stars: Option<u64>,
+    releases: Option<Vec<Release>>,
+    ci: CiStatus,
+}
+
+/// Stars, releases and latest CI, fetched side by side; any of them
+/// may be unknown (offline, rate-limited, no access) without
+/// failing the command.
+fn github_stats(slug: &str) -> GithubStats {
     std::thread::scope(|scope| {
         let stars = scope.spawn(|| fetch_stars(slug));
         let releases = scope.spawn(|| fetch_releases(slug));
-        (
-            stars.join().unwrap_or(None),
-            releases.join().unwrap_or(None),
-        )
+        let ci = scope.spawn(|| fetch_latest_ci(slug));
+        GithubStats {
+            stars: stars.join().unwrap_or(None),
+            releases: releases.join().unwrap_or(None),
+            ci: ci.join().unwrap_or(CiStatus::Unknown),
+        }
     })
 }
 
@@ -425,11 +541,15 @@ pub fn run(arg: Option<&str>) -> i32 {
         }
     }
     let _ = writeln!(out, "REPO AGE {age_days}days (since {})", pretty(first));
-    let (stars, releases) = stats
-        .map(|handle| handle.join().unwrap_or((None, None)))
-        .unwrap_or((None, None));
+    let stats = stats
+        .and_then(|handle| handle.join().ok())
+        .unwrap_or(GithubStats {
+            stars: None,
+            releases: None,
+            ci: CiStatus::Unknown,
+        });
     if slug.is_some() {
-        match stars {
+        match stats.stars {
             Some(n) => {
                 let _ = writeln!(out, "Stars: {}", thousands(n));
             }
@@ -445,9 +565,10 @@ pub fn run(arg: Option<&str>) -> i32 {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        for line in release_lines(releases.as_deref(), now) {
+        for line in release_lines(stats.releases.as_deref(), now) {
             let _ = writeln!(out, "{line}");
         }
+        let _ = writeln!(out, "{}", ci_line(&stats.ci, now));
     }
     let _ = writeln!(out);
     let _ = writeln!(out, "10 most recent commits \u{2014} {branch}");
@@ -651,6 +772,62 @@ mod tests {
                 "First Release: 2016.06.14(3853 days ago)",
             ]
         );
+    }
+
+    #[test]
+    fn latest_ci_parses_run_states() {
+        let failure = r#"{"total_count":9,"workflow_runs":[{
+            "name":"test","head_branch":"feat/daemon-jobs",
+            "head_sha":"0ddaf597702a89f2833fb8195ddb616c9ee77293",
+            "status":"completed","conclusion":"failure",
+            "created_at":"2026-12-31T23:00:00Z",
+            "updated_at":"2026-12-31T23:30:00Z"}]}"#;
+        assert_eq!(
+            ci_line(&parse_latest_ci(failure).unwrap(), NOW),
+            "Latest CI: failure \u{b7} test \u{b7} feat/daemon-jobs @ 0ddaf59 \u{b7} 30m ago"
+        );
+
+        let running = r#"{"workflow_runs":[{
+            "name":"ci","head_branch":"main","head_sha":"e2d63a1aaaa",
+            "status":"in_progress","conclusion":null,
+            "created_at":"2026-12-31T23:50:00Z",
+            "run_started_at":"2026-12-31T23:52:00Z",
+            "updated_at":"2026-12-31T23:59:00Z"}]}"#;
+        assert_eq!(
+            ci_line(&parse_latest_ci(running).unwrap(), NOW),
+            "Latest CI: running \u{b7} ci \u{b7} main @ e2d63a1 \u{b7} 8m ago"
+        );
+
+        let cancelled = r#"{"workflow_runs":[{
+            "name":"ci","head_branch":null,"head_sha":"abc1234aaaa",
+            "status":"completed","conclusion":"cancelled",
+            "updated_at":"2026-12-30T00:00:00Z"}]}"#;
+        assert_eq!(
+            ci_line(&parse_latest_ci(cancelled).unwrap(), NOW),
+            "Latest CI: cancelled \u{b7} ci \u{b7} @ abc1234 \u{b7} 2d ago"
+        );
+    }
+
+    #[test]
+    fn latest_ci_none_and_unknown_are_distinct() {
+        assert_eq!(
+            parse_latest_ci(r#"{"total_count":0,"workflow_runs":[]}"#),
+            Some(CiStatus::None)
+        );
+        assert_eq!(ci_line(&CiStatus::None, NOW), "Latest CI: none");
+        assert_eq!(parse_latest_ci(r#"{"message":"Not Found"}"#), None);
+        assert_eq!(ci_line(&CiStatus::Unknown, NOW), "Latest CI: unknown");
+    }
+
+    #[test]
+    fn compact_ts_age_units() {
+        assert_eq!(compact_ts_age(NOW - 45, NOW), "45s ago");
+        assert_eq!(compact_ts_age(NOW - 12 * 60, NOW), "12m ago");
+        assert_eq!(compact_ts_age(NOW - 17 * 3600, NOW), "17h ago");
+        assert_eq!(compact_ts_age(NOW - 3 * 86_400, NOW), "3d ago");
+        assert_eq!(compact_ts_age(NOW - 21 * 86_400, NOW), "3w ago");
+        assert_eq!(compact_ts_age(NOW - 90 * 86_400, NOW), "3mo ago");
+        assert_eq!(compact_ts_age(NOW - 800 * 86_400, NOW), "2y ago");
     }
 
     #[test]
