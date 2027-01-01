@@ -23,14 +23,24 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 if [[ -z $archive ]]; then
     if [[ -z $version ]]; then
-        api=${DSA_UPDATE_API_URL:-https://api.github.com/repos/$repo/releases/latest}
-        metadata=$(curl -fsSL --connect-timeout 10 --max-time 60 "$api") || {
-            printf 'bootstrap.sh: could not fetch latest release metadata\n' >&2
-            exit 1
-        }
-        version=$(printf '%s\n' "$metadata" |
-            sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' |
-            head -1)
+        # Resolve "latest" from the github.com redirect first: the
+        # unauthenticated api.github.com rate limit is per-IP and shared
+        # egress IPs hit it fast. Fall back to the API if that fails.
+        location=$(curl -fsSI --connect-timeout 10 --max-time 60 \
+            "https://github.com/$repo/releases/latest" 2>/dev/null |
+            sed -n 's/^[Ll]ocation:.*\/releases\/tag\/v\{0,1\}\([^[:space:]]*\).*/\1/p' |
+            tr -d '\r' | head -1) || location=
+        version=$location
+        if [[ -z $version ]]; then
+            api=${DSA_UPDATE_API_URL:-https://api.github.com/repos/$repo/releases/latest}
+            metadata=$(curl -fsSL --connect-timeout 10 --max-time 60 "$api") || {
+                printf 'bootstrap.sh: could not fetch latest release metadata\n' >&2
+                exit 1
+            }
+            version=$(printf '%s\n' "$metadata" |
+                sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"v\{0,1\}\([^"]*\)".*/\1/p' |
+                head -1)
+        fi
         if [[ -z $version ]]; then
             printf 'bootstrap.sh: could not determine latest release version\n' >&2
             exit 1

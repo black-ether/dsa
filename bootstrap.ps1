@@ -22,14 +22,26 @@ New-Item -ItemType Directory -Path $tmp -Force | Out-Null
 try {
     if (-not $ArchivePath) {
         if (-not $Version) {
-            $api = if ($env:DSA_UPDATE_API_URL) { $env:DSA_UPDATE_API_URL } else { "https://api.github.com/repos/$repo/releases/latest" }
+            # Resolve "latest" from the github.com redirect first: the
+            # unauthenticated api.github.com rate limit is per-IP and
+            # shared egress IPs hit it fast. Fall back to the API.
             try {
-                $meta = Invoke-RestMethod -Uri $api -UseBasicParsing -Headers @{ 'User-Agent' = 'dsa-bootstrap' }
+                $resp = Invoke-WebRequest -Uri "https://github.com/$repo/releases/latest" -UseBasicParsing -MaximumRedirection 0 -ErrorAction Stop
+                $loc = [string]$resp.Headers.Location
             } catch {
-                [Console]::Error.WriteLine('bootstrap.ps1: could not fetch latest release metadata')
-                exit 1
+                $loc = [string]$_.Exception.Response.Headers.Location
             }
-            $Version = ([string]$meta.tag_name).TrimStart('v')
+            if ($loc -match '/releases/tag/v?([^/\s]+)') { $Version = $Matches[1] }
+            if (-not $Version) {
+                $api = if ($env:DSA_UPDATE_API_URL) { $env:DSA_UPDATE_API_URL } else { "https://api.github.com/repos/$repo/releases/latest" }
+                try {
+                    $meta = Invoke-RestMethod -Uri $api -UseBasicParsing -Headers @{ 'User-Agent' = 'dsa-bootstrap' }
+                } catch {
+                    [Console]::Error.WriteLine('bootstrap.ps1: could not fetch latest release metadata')
+                    exit 1
+                }
+                $Version = ([string]$meta.tag_name).TrimStart('v')
+            }
         }
         if (-not $Version) {
             [Console]::Error.WriteLine('bootstrap.ps1: could not determine latest release version')
